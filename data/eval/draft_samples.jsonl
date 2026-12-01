@@ -7,4 +7,9 @@
 {"title": "GST invoice for company", "ticket": "need a GST invoice with my company name for my last order, how do i get it", "expected": ["kb-invoice-download"]}
 {"title": "Hinglish refund question", "ticket": "paisa wapas kab aayega? return pickup ho gaya 5 din pehle, abhi tak kuch nahi aaya", "expected": ["kb-refund-timeline", "kb-refund-request"]}
 {"title": "Partial refund looks too small", "ticket": "I returned 1 of the 3 items from my order and the refund is much less than what I paid for it. Why?", "expected": ["kb-partial-refund"]}
-{"title": "Out of scope: international + gift wrap", "ticket": "Do you deliver to Dubai? Also can you gift wrap the order and add a note?", "expected": []}
+{"title": "Out of scope: international + gift wrap", "ticket": "Do you deliver to Dubai? Also can you gift wrap the order and add a note?", "expected": [], "out_of_scope": true}
+{"title": "Out of scope: cash on delivery", "ticket": "Can I pay cash on delivery for my next order?", "expected": [], "out_of_scope": true}
+{"title": "Out of scope: size and stock", "ticket": "Is the blue hoodie available in XL? It shows out of stock on the app.", "expected": [], "out_of_scope": true}
+{"title": "Out of scope: discount code", "ticket": "Do you have any discount code for first-time customers?", "expected": [], "out_of_scope": true}
+{"title": "Out of scope: delivery time slot", "ticket": "Can I choose a delivery time slot, like after 6 PM on weekdays?", "expected": [], "out_of_scope": true}
+{"title": "Out of scope: EMI / pay later", "ticket": "Do you offer EMI or pay-later options at checkout?", "expected": [], "out_of_scope": true}

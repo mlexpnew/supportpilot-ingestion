@@ -1,0 +1,19 @@
+{"article_ids": ["kb-refund-timeline"], "claim": "Once a refund is approved, we send it to your original payment method within 1 working day.", "label": "YES"}
+{"article_ids": ["kb-refund-timeline"], "claim": "UPI and wallet refunds usually take 1 to 3 working days.", "label": "YES"}
+{"article_ids": ["kb-double-charge"], "claim": "A second charge is often just a temporary hold that goes away within about 3 working days.", "label": "YES"}
+{"article_ids": ["kb-late-delivery"], "claim": "Express delivery usually takes 1 to 2 working days.", "label": "YES"}
+{"article_ids": ["kb-reset-password"], "claim": "The reset link works for 30 minutes, so please use it soon after it arrives.", "label": "YES"}
+{"article_ids": ["kb-change-address"], "claim": "While the order is still Processing, you can change the address from My Orders.", "label": "YES"}
+{"article_ids": ["kb-business-hours"], "claim": "Phone support is open from 9 AM to 6 PM, Monday to Friday.", "label": "YES"}
+{"article_ids": ["kb-track-order"], "claim": "If tracking hasn't moved for 3 working days, send us your order number and we'll check with the courier.", "label": "YES"}
+{"article_ids": ["kb-cancel-fees"], "claim": "Monthly subscriptions can be cancelled for free at any time.", "label": "YES"}
+{"article_ids": ["kb-refund-timeline"], "claim": "Card refunds take 5 to 7 working days, and you will get an SMS when the money arrives.", "label": "PARTLY"}
+{"article_ids": ["kb-late-delivery"], "claim": "Standard delivery takes 3 to 5 working days, and late parcels are refunded automatically.", "label": "PARTLY"}
+{"article_ids": ["kb-reset-password"], "claim": "Check your spam folder, and remember the link stays valid for 24 hours.", "label": "PARTLY"}
+{"article_ids": ["kb-cancel-order"], "claim": "You can cancel free of charge until dispatch, and also for a few hours after it ships.", "label": "PARTLY"}
+{"article_ids": ["kb-cancel-fees"], "claim": "Personalised items already in production can be cancelled for a 10 percent fee.", "label": "NO"}
+{"article_ids": ["kb-refund-timeline"], "claim": "If it has been 7 working days since approval, contact support for the refund reference number.", "label": "NO"}
+{"article_ids": ["kb-business-hours"], "claim": "Phone support is available every day, including weekends.", "label": "NO"}
+{"article_ids": ["kb-double-charge"], "claim": "We refund the duplicate charge straight away, without needing any details from you.", "label": "NO"}
+{"article_ids": ["kb-change-address"], "claim": "You can change the delivery address at any time, even after the parcel ships.", "label": "NO"}
+{"article_ids": ["kb-update-payment"], "claim": "Our team can take your full card number over the phone to update it.", "label": "NO"}

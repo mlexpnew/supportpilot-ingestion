@@ -1,0 +1,11 @@
+{
+  "min_score": 0.1991,
+  "model_name": "sentence-transformers/all-MiniLM-L6-v2",
+  "tuned_on": "dev only: retrieval_dev.jsonl + out_of_scope_dev.jsonl",
+  "rule": "max should-refuse refused (out of scope or retrieval miss), should-answer refused <= 1",
+  "should_answer_refused": 0,
+  "should_refuse_refused": 6,
+  "retrieval_misses_refused": 2,
+  "n_should_answer": 21,
+  "n_should_refuse": 16
+}
