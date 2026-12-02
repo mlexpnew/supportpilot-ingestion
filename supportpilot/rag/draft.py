@@ -91,6 +91,8 @@ class DraftResult:
     block_reasons: list[str] = field(default_factory=list)
     unsupported_sentences: list[str] = field(default_factory=list)
     sentence_checks: list[dict[str, Any]] = field(default_factory=list)
+    judge_calls: int = 0
+    judge_latency_ms: int = 0  # extra time spent on the faithfulness judge
 
     def __post_init__(self) -> None:
         if self.error and self.status == "ok":
@@ -276,7 +278,10 @@ def draft_reply(
     if not guard:
         return result
 
+    judge_start = time.perf_counter()
     checks = check_faithfulness(draft, articles, judge or llm)
+    result.judge_latency_ms = int((time.perf_counter() - judge_start) * 1000)
+    result.judge_calls = sum(c.verdict != "UNCITED" for c in checks)
     decision = decide(citations, checks)
     result.sentence_checks = [asdict(c) for c in checks]
     result.unsupported_sentences = decision.unsupported_sentences
@@ -309,6 +314,10 @@ def format_result(result: DraftResult) -> str:
         lines.append(f"REMOVED (made up): {', '.join(result.invalid_citations)}")
     for check in result.sentence_checks:
         lines.append(f"judge {check['verdict']:<7} {check['sentence'][:90]}")
+    if result.judge_calls:
+        lines.append(
+            f"judge time:     {result.judge_latency_ms} ms ({result.judge_calls} calls)"
+        )
     if result.original_draft:
         lines += ["", "blocked model draft (agent only):", result.original_draft]
     lines += [
@@ -337,6 +346,9 @@ def samples_markdown(
 ) -> str:
     model = results[0].model if results else "-"
     avg_latency = sum(r.latency_ms for r in results) // max(len(results), 1)
+    judged = [r for r in results if r.judge_calls]
+    avg_judge_ms = sum(r.judge_latency_ms for r in judged) // max(len(judged), 1)
+    avg_judge_calls = sum(r.judge_calls for r in judged) / max(len(judged), 1)
     today = datetime.now(UTC).date().isoformat()
     counts = {
         s: sum(r.status == s for r in results) for s in ("ok", "refused", "blocked")
@@ -349,6 +361,9 @@ def samples_markdown(
             f"top-{DEFAULT_K} "
             f"articles, refusal threshold {min_score:.3f}, guards "
             f"{'ON' if guard else 'OFF'}. Average latency {avg_latency} ms."
+            f" Judge: {len(judged)} drafts judged, average extra "
+            f"{avg_judge_ms / 1000:.1f} s per judged draft "
+            f"({avg_judge_calls:.1f} judge calls each)."
         ),
         "",
         (
@@ -424,7 +439,8 @@ def samples_markdown(
         out += [
             (
                 f"**Citations:** {', '.join(r.citations) or 'none'} | "
-                f"**Latency:** {r.latency_ms} ms"
+                f"**Latency:** {r.latency_ms} ms (judge {r.judge_latency_ms} ms, "
+                f"{r.judge_calls} calls)"
             ),
             "",
             "**Rating (1-5):** ",
