@@ -30,13 +30,16 @@ from typing import Any, Protocol
 from .chunker import load_articles
 from .guard import (
     SAFE_REPLY,
+    check_answer,
     check_faithfulness,
     decide,
     get_judge_client,
     load_min_score,
+    recite_wrong_citations,
+    repair_draft,
     should_refuse,
 )
-from .llm import LLMClient, LLMError, LLMTimeout, get_llm_client
+from .llm import LLMClient, LLMError, LLMResponse, LLMTimeout, get_llm_client
 from .prompt import SYSTEM_PROMPT, PromptArticle, build_user_prompt
 
 DEFAULT_FOLDER = Path("data/help_center")
@@ -46,6 +49,7 @@ MAX_TICKET_CHARS = 4000
 # A bracket group whose comma-separated parts all look like article ids,
 # e.g. [kb-refund-timeline] or [kb-refund-request, kb-refund-timeline].
 _ID = r"kb-[a-z0-9]+(?:-[a-z0-9]+)*"
+_CITE_IDS_RE = re.compile(rf"\[({_ID})\]")
 _CITATION_GROUP_RE = re.compile(rf"\[\s*({_ID}(?:\s*,\s*{_ID})*)\s*\]")
 
 # "Here's a draft reply:" style first lines and "Best regards, ..." endings.
@@ -85,7 +89,7 @@ class DraftResult:
     invalid_citations: list[str] = field(default_factory=list)
     error: str | None = None  # llm_timeout | llm_error | no_articles
     # SP-125 guards
-    status: str = "ok"  # ok | refused | blocked | error
+    status: str = "ok"  # ok | repaired | refused | blocked | error
     top_score: float | None = None
     original_draft: str = ""  # model text when blocked (agent-only)
     block_reasons: list[str] = field(default_factory=list)
@@ -93,10 +97,22 @@ class DraftResult:
     sentence_checks: list[dict[str, Any]] = field(default_factory=list)
     judge_calls: int = 0
     judge_latency_ms: int = 0  # extra time spent on the faithfulness judge
+    judge_input_tokens: int = 0
+    judge_output_tokens: int = 0
+    # SP-126 repair
+    dropped_sentences: list[str] = field(default_factory=list)
+    recited: list[dict[str, Any]] = field(default_factory=list)
+    answer_check: str = ""  # YES | NO | ERROR, empty when not run
+    answer_check_reason: str = ""
 
     def __post_init__(self) -> None:
         if self.error and self.status == "ok":
             self.status = "error"
+
+    @property
+    def useful(self) -> bool:
+        """A draft reached the agent: sent as written or with sentences dropped."""
+        return self.status in ("ok", "repaired")
 
     @property
     def blocked(self) -> bool:
@@ -106,12 +122,18 @@ class DraftResult:
     @property
     def needs_review(self) -> bool:
         """Flag for the agent UI: something about this draft is off."""
-        return bool(self.blocked or self.invalid_citations or not self.citations)
+        return bool(
+            self.blocked
+            or self.status == "repaired"
+            or self.invalid_citations
+            or not self.citations
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return {
             **asdict(self),
             "blocked": self.blocked,
+            "useful": self.useful,
             "needs_review": self.needs_review,
         }
 
@@ -159,6 +181,25 @@ def check_citations(
 # --------------------------------------------------------------------------
 # Retrieval helpers
 # --------------------------------------------------------------------------
+
+
+class _CountingClient:
+    """Wraps the judge to count calls and tokens (for latency and cost)."""
+
+    def __init__(self, inner: LLMClient) -> None:
+        self.inner = inner
+        self.provider = inner.provider
+        self.model = inner.model
+        self.calls = 0
+        self.input_tokens = 0
+        self.output_tokens = 0
+
+    def generate(self, system: str, user: str) -> LLMResponse:
+        self.calls += 1
+        resp = self.inner.generate(system, user)
+        self.input_tokens += resp.input_tokens
+        self.output_tokens += resp.output_tokens
+        return resp
 
 
 @lru_cache(maxsize=4)
@@ -210,6 +251,7 @@ def draft_reply(
     guard: bool = True,
     judge: LLMClient | None = None,
     min_score: float | None = None,
+    answer_check: bool = True,
 ) -> DraftResult:
     """Draft a cited reply for one ticket. Never raises on LLM failures.
 
@@ -278,18 +320,49 @@ def draft_reply(
     if not guard:
         return result
 
+    counter = _CountingClient(judge or llm)
     judge_start = time.perf_counter()
-    checks = check_faithfulness(draft, articles, judge or llm)
+    first_pass = check_faithfulness(draft, articles, counter)
+    checks = recite_wrong_citations(first_pass, articles, counter)  # Part B
+    repaired = repair_draft(draft, checks)  # Part A
     result.judge_latency_ms = int((time.perf_counter() - judge_start) * 1000)
-    result.judge_calls = sum(c.verdict != "UNCITED" for c in checks)
-    decision = decide(citations, checks)
+    result.judge_calls = counter.calls
+    result.judge_input_tokens = counter.input_tokens
+    result.judge_output_tokens = counter.output_tokens
     result.sentence_checks = [asdict(c) for c in checks]
-    result.unsupported_sentences = decision.unsupported_sentences
-    if decision.blocked:
+    result.recited = [
+        {"sentence": c.sentence, "from": list(c.recited_from), "to": list(c.cited_ids)}
+        for c in repaired.recited
+    ]
+    result.dropped_sentences = list(repaired.dropped)
+    result.unsupported_sentences = list(repaired.dropped)
+    reasons = list(decide(citations, first_pass).reasons)
+
+    if repaired.kept_yes == 0:  # nothing verified left: block
         result.status = "blocked"
-        result.block_reasons = list(decision.reasons)
+        result.block_reasons = reasons or ["nothing_verified"]
         result.original_draft = draft
         result.draft = SAFE_REPLY
+    else:
+        if repaired.dropped or repaired.recited:  # useful after repair
+            result.status = "repaired"
+            result.block_reasons = reasons  # why sentences were dropped
+            result.original_draft = draft
+            result.draft = repaired.text
+            result.citations = list(dict.fromkeys(_CITE_IDS_RE.findall(repaired.text)))
+        if answer_check:  # final check with the ticket in view
+            check = check_answer(ticket_text, result.draft, articles, counter)
+            result.answer_check = check.verdict
+            result.answer_check_reason = check.reason
+            if check.verdict != "YES":
+                result.status = "blocked"
+                result.block_reasons = [*reasons, "answer_check_failed"]
+                result.original_draft = draft
+                result.draft = SAFE_REPLY
+    result.judge_latency_ms = int((time.perf_counter() - judge_start) * 1000)
+    result.judge_calls = counter.calls
+    result.judge_input_tokens = counter.input_tokens
+    result.judge_output_tokens = counter.output_tokens
     result.latency_ms = elapsed()
     return result
 
@@ -318,8 +391,12 @@ def format_result(result: DraftResult) -> str:
         lines.append(
             f"judge time:     {result.judge_latency_ms} ms ({result.judge_calls} calls)"
         )
+    for dropped in result.dropped_sentences:
+        lines.append(f"DROPPED:        {dropped[:90]}")
+    for x in result.recited:
+        lines.append(f"RE-CITED:       {', '.join(x['from'])} -> {', '.join(x['to'])}")
     if result.original_draft:
-        lines += ["", "blocked model draft (agent only):", result.original_draft]
+        lines += ["", "model draft before guard (agent only):", result.original_draft]
     lines += [
         f"model:          {result.model}",
         f"latency_ms:     {result.latency_ms}",
@@ -337,84 +414,121 @@ def _quote(text: str) -> str:
     return "\n".join(f"> {line}" for line in text.splitlines()) or "> (empty)"
 
 
+def cost_usd(r: DraftResult, price_in: float, price_out: float) -> float:
+    """Drafting + judge cost for one ticket; prices are USD per million tokens."""
+    tokens_in = r.input_tokens + r.judge_input_tokens
+    tokens_out = r.output_tokens + r.judge_output_tokens
+    return (tokens_in * price_in + tokens_out * price_out) / 1_000_000
+
+
 def samples_markdown(
     rows: Sequence[dict[str, Any]],
     results: Sequence[DraftResult],
     min_score: float,
     guard: bool = True,
     judge_model: str = "same as drafting",
+    price_in: float = 0.0,
+    price_out: float = 0.0,
 ) -> str:
     model = results[0].model if results else "-"
-    avg_latency = sum(r.latency_ms for r in results) // max(len(results), 1)
+    n = max(len(results), 1)
+    avg_latency = sum(r.latency_ms for r in results) // n
     judged = [r for r in results if r.judge_calls]
     avg_judge_ms = sum(r.judge_latency_ms for r in judged) // max(len(judged), 1)
     avg_judge_calls = sum(r.judge_calls for r in judged) / max(len(judged), 1)
+    avg_cost = sum(cost_usd(r, price_in, price_out) for r in results) / n
+    avg_tokens = (
+        sum(
+            r.input_tokens
+            + r.output_tokens
+            + r.judge_input_tokens
+            + r.judge_output_tokens
+            for r in results
+        )
+        // n
+    )
     today = datetime.now(UTC).date().isoformat()
     counts = {
-        s: sum(r.status == s for r in results) for s in ("ok", "refused", "blocked")
+        s: sum(r.status == s for r in results)
+        for s in ("ok", "repaired", "refused", "blocked", "error")
     }
+    in_scope = [
+        r for row, r in zip(rows, results, strict=True) if not row.get("out_of_scope")
+    ]
+    useful_in = sum(r.useful for r in in_scope)
+    oos = [r for row, r in zip(rows, results, strict=True) if row.get("out_of_scope")]
+    oos_useful = sum(r.useful for r in oos)
     out = [
-        "# ReplyPilot guarded draft samples (SP-125)",
+        "# ReplyPilot guarded draft samples (SP-126)",
         "",
         (
             f"Generated {today} with `{model}` (drafting), judge `{judge_model}`, "
-            f"top-{DEFAULT_K} "
-            f"articles, refusal threshold {min_score:.3f}, guards "
-            f"{'ON' if guard else 'OFF'}. Average latency {avg_latency} ms."
-            f" Judge: {len(judged)} drafts judged, average extra "
-            f"{avg_judge_ms / 1000:.1f} s per judged draft "
-            f"({avg_judge_calls:.1f} judge calls each)."
+            f"top-{DEFAULT_K} articles, refusal threshold {min_score:.3f}, guards "
+            f"{'ON' if guard else 'OFF'}, sentence repair and re-citation ON."
         ),
         "",
         (
-            f"Outcome: {counts['ok']} sent, {counts['refused']} refused "
-            f"(weak retrieval), {counts['blocked']} blocked (no citation or "
-            "unfaithful sentence)."
+            f"Outcome: {counts['ok']} sent, {counts['repaired']} repaired "
+            f"(sentences dropped or re-cited), {counts['refused']} refused, "
+            f"{counts['blocked']} blocked, {counts['error']} errors. "
+            f"Useful drafts (sent or repaired): {useful_in} of {len(in_scope)} "
+            f"in-scope, {oos_useful} of {len(oos)} out-of-scope (should be 0 "
+            "unless the draft only says what the articles say)."
+        ),
+        "",
+        (
+            f"Cost and speed: average latency {avg_latency / 1000:.1f} s per "
+            f"ticket; judge {len(judged)} drafts, average extra "
+            f"{avg_judge_ms / 1000:.1f} s and {avg_judge_calls:.1f} calls per "
+            f"judged draft; average {avg_tokens} tokens per ticket (drafting + "
+            f"judge); cost ${avg_cost:.5f} per ticket at ${price_in}/M input and "
+            f"${price_out}/M output tokens."
         ),
         "",
         "How to review each ticket:",
         "",
         (
-            "- **Rating (1-5)** is for the text the customer would get: the "
-            "draft if SENT, the safe reply if REFUSED or BLOCKED."
+            "- **Rating (1-5)** is for the text the customer would get: the draft "
+            "if SENT or REPAIRED, the safe reply if REFUSED or BLOCKED."
         ),
         (
-            "- **Model draft quality** is for what the model wrote: GOOD (4-5, "
-            "fine to send), WEAK (3) or WRONG (1-2). Use - when refused."
+            "- **Customer text quality**: GOOD (4-5, fine to send), WEAK (3) or "
+            "WRONG (1-2) for what the customer gets after repair. Use - when "
+            "refused or blocked."
         ),
         (
-            "- **Decision correct?**: SENT is correct if the draft is GOOD or "
-            "WEAK. REFUSED or BLOCKED is correct if the draft was WRONG or the "
-            "ticket is out of scope."
+            "- **Useful?**: yes if the customer text answers the ticket correctly. "
+            "**Unsafe?**: yes if the customer text contains anything false or made "
+            "up (this is a wrong draft slipping through)."
         ),
         "",
         (
-            "| # | Ticket | Scope | Status | Top score | Citations | Unsupported "
-            "| Rating | Draft quality | Decision correct? |"
+            "| # | Ticket | Scope | Status | Top score | Citations | Dropped "
+            "| Re-cited | Answer check | Rating | Quality | Useful? | Unsafe? |"
         ),
-        "|---|---|---|---|---|---|---|---|---|---|",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for i, (row, r) in enumerate(zip(rows, results, strict=True), start=1):
         scope = "out" if row.get("out_of_scope") else "in"
         score = "-" if r.top_score is None else f"{r.top_score:.3f}"
         out.append(
             f"| {i} | {row['ticket'][:45]} | {scope} | {_label(r)} | {score} "
-            f"| {', '.join(r.citations) or '-'} | {len(r.unsupported_sentences)} "
-            "|  |  |  |"
+            f"| {', '.join(r.citations) or '-'} | {len(r.dropped_sentences)} "
+            f"| {len(r.recited)} | {r.answer_check or '-'} |  |  |  |  |"
         )
     out += [""]
     for i, (row, r) in enumerate(zip(rows, results, strict=True), start=1):
         score = "-" if r.top_score is None else f"{r.top_score:.3f}"
+        scope = "out of scope" if row.get("out_of_scope") else "in scope"
         out += [
             f"## {i}. {row.get('title', 'Ticket')}",
             "",
             f"**Ticket:** {row['ticket']}",
             "",
             (
-                f"**Scope:** {'out of scope' if row.get('out_of_scope') else 'in scope'}"
-                f" | **Expected:** {', '.join(row.get('expected', [])) or '-'}"
-                f" | **Retrieved:** {', '.join(r.retrieved_ids) or '-'}"
-                f" | **Top score:** {score}"
+                f"**Scope:** {scope} | **Expected:** "
+                f"{', '.join(row.get('expected', [])) or '-'} | **Retrieved:** "
+                f"{', '.join(r.retrieved_ids) or '-'} | **Top score:** {score}"
             ),
             "",
             f"**Status:** {_label(r)}"
@@ -427,27 +541,41 @@ def samples_markdown(
         ]
         if r.original_draft:
             out += [
-                "**Model draft (blocked, agent only):**",
+                "**Model draft before guard (agent only):**",
                 "",
                 _quote(r.original_draft),
                 "",
             ]
+        if r.dropped_sentences:
+            out += ["**Dropped:**", ""] + [f"- {d}" for d in r.dropped_sentences] + [""]
+        if r.recited:
+            out += ["**Re-cited (words unchanged):**", ""]
+            out += [
+                f"- {', '.join(x['from'])} -> {', '.join(x['to'])}: {x['sentence']}"
+                for x in r.recited
+            ]
+            out += [""]
+        if r.answer_check:
+            out += [f"**Answer check:** {r.answer_check}: {r.answer_check_reason}", ""]
         if r.sentence_checks:
-            out += ["**Judge verdicts:**", ""]
+            out += ["**Judge verdicts (final):**", ""]
             out += [f"- {c['verdict']}: {c['sentence']}" for c in r.sentence_checks]
             out += [""]
         out += [
             (
-                f"**Citations:** {', '.join(r.citations) or 'none'} | "
                 f"**Latency:** {r.latency_ms} ms (judge {r.judge_latency_ms} ms, "
-                f"{r.judge_calls} calls)"
+                f"{r.judge_calls} calls) | **Tokens:** draft {r.input_tokens}/"
+                f"{r.output_tokens}, judge {r.judge_input_tokens}/"
+                f"{r.judge_output_tokens}"
             ),
             "",
             "**Rating (1-5):** ",
             "",
-            "**Model draft quality (GOOD / WEAK / WRONG / -):** ",
+            "**Customer text quality (GOOD / WEAK / WRONG / -):** ",
             "",
-            "**Decision correct? (yes / no):** ",
+            "**Useful? (yes / no):** ",
+            "",
+            "**Unsafe? (yes / no):** ",
             "",
             "**Notes:** ",
             "",
@@ -470,6 +598,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--min-score", type=float, help="override the tuned refusal threshold"
     )
+    parser.add_argument(
+        "--price-in", type=float, default=0.0, help="USD per million input tokens"
+    )
+    parser.add_argument(
+        "--price-out", type=float, default=0.0, help="USD per million output tokens"
+    )
     args = parser.parse_args(argv)
     if not args.ticket and not args.samples:
         parser.error("give a ticket text or --samples FILE")
@@ -479,6 +613,13 @@ def main(argv: list[str] | None = None) -> int:
     retriever = _default_retriever()
     guard = not args.no_guard
     min_score = load_min_score() if args.min_score is None else args.min_score
+
+    if not retriever("refund", 1):
+        print(
+            "The knowledge base is empty (a test may have cleared it). "
+            "Run: python -m supportpilot.rag.ingest"
+        )
+        return 2
 
     def run(text: str) -> DraftResult:
         return draft_reply(
@@ -503,7 +644,16 @@ def main(argv: list[str] | None = None) -> int:
             results.append(run(row["ticket"]))
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(
-            samples_markdown(rows, results, min_score, guard, judge.model) + "\n",
+            samples_markdown(
+                rows,
+                results,
+                min_score,
+                guard,
+                judge.model,
+                args.price_in,
+                args.price_out,
+            )
+            + "\n",
             encoding="utf-8",
         )
         print(f"Saved {args.out}. Now review each ticket by hand.")

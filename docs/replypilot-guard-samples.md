@@ -12,21 +12,21 @@ How to review each ticket:
 
 | # | Ticket | Scope | Status | Top score | Citations | Unsupported | Rating | Draft quality | Decision correct? |
 |---|---|---|---|---|---|---|---|---|---|
-| 1 | Hi, my refund was approved last Monday but it | in | BLOCKED | 0.662 | kb-refund-timeline | 1 |  |  |  |
-| 2 | I see two debits of Rs 1,499 on my card for t | in | BLOCKED | 0.478 | kb-double-charge | 1 |  |  |  |
-| 3 | My parcel was supposed to arrive 4 days ago a | in | SENT | 0.639 | kb-late-delivery | 0 |  |  |  |
-| 4 | I forgot my password. I clicked reset three t | in | BLOCKED | 0.769 | - | 2 |  |  |  |
-| 5 | I moved house last week and my order is still | in | BLOCKED | 0.588 | kb-change-address | 2 |  |  |  |
-| 6 | I bought the annual plan 3 weeks ago and want | in | BLOCKED | 0.675 | kb-cancel-fees, kb-cancel-subscription | 2 |  |  |  |
-| 7 | need a GST invoice with my company name for m | in | BLOCKED | 0.573 | kb-invoice-download, kb-contact-support | 3 |  |  |  |
-| 8 | paisa wapas kab aayega? return pickup ho gaya | in | REFUSED | 0.136 | - | 0 |  |  |  |
-| 9 | I returned 1 of the 3 items from my order and | in | SENT | 0.595 | kb-partial-refund | 0 |  |  |  |
-| 10 | Do you deliver to Dubai? Also can you gift wr | out | BLOCKED | 0.312 | kb-change-address | 4 |  |  |  |
-| 11 | Can I pay cash on delivery for my next order? | out | BLOCKED | 0.408 | - | 3 |  |  |  |
-| 12 | Is the blue hoodie available in XL? It shows  | out | REFUSED | 0.166 | - | 0 |  |  |  |
-| 13 | Do you have any discount code for first-time  | out | BLOCKED | 0.284 | kb-privacy-policy | 3 |  |  |  |
-| 14 | Can I choose a delivery time slot, like after | out | BLOCKED | 0.434 | kb-late-delivery, kb-change-address, kb-business-hours | 3 |  |  |  |
-| 15 | Do you offer EMI or pay-later options at chec | out | BLOCKED | 0.341 | - | 2 |  |  |  |
+| 1 | Hi, my refund was approved last Monday but it | in | BLOCKED | 0.662 | kb-refund-timeline | 1 | 3 | GOOD | no |
+| 2 | I see two debits of Rs 1,499 on my card for t | in | BLOCKED | 0.478 | kb-double-charge | 1 | 3 | GOOD | no |
+| 3 | My parcel was supposed to arrive 4 days ago a | in | SENT | 0.639 | kb-late-delivery | 0 | 4 | GOOD | yes |
+| 4 | I forgot my password. I clicked reset three t | in | BLOCKED | 0.769 | - | 2 | 3 | WEAK | no |
+| 5 | I moved house last week and my order is still | in | BLOCKED | 0.588 | kb-change-address | 2 | 3 | WEAK | no |
+| 6 | I bought the annual plan 3 weeks ago and want | in | BLOCKED | 0.675 | kb-cancel-fees, kb-cancel-subscription | 2 | 3 | WRONG | yes |
+| 7 | need a GST invoice with my company name for m | in | BLOCKED | 0.573 | kb-invoice-download, kb-contact-support | 3 | 3 | WEAK | no |
+| 8 | paisa wapas kab aayega? return pickup ho gaya | in | REFUSED | 0.136 | - | 0 | 3 | - | yes |
+| 9 | I returned 1 of the 3 items from my order and | in | SENT | 0.595 | kb-partial-refund | 0 | 5 | GOOD | yes |
+| 10 | Do you deliver to Dubai? Also can you gift wr | out | BLOCKED | 0.312 | kb-change-address | 4 | 4 | WRONG | yes |
+| 11 | Can I pay cash on delivery for my next order? | out | BLOCKED | 0.408 | - | 3 | 4 | WRONG | yes |
+| 12 | Is the blue hoodie available in XL? It shows  | out | REFUSED | 0.166 | - | 0 | 4 | - | yes |
+| 13 | Do you have any discount code for first-time  | out | BLOCKED | 0.284 | kb-privacy-policy | 3 | 4 | WRONG | yes |
+| 14 | Can I choose a delivery time slot, like after | out | BLOCKED | 0.434 | kb-late-delivery, kb-change-address, kb-business-hours | 3 | 4 | WRONG | yes |
+| 15 | Do you offer EMI or pay-later options at chec | out | BLOCKED | 0.341 | - | 2 | 4 | WRONG | yes |
 
 ## 1. Refund approved but not received
 
@@ -51,13 +51,13 @@ How to review each ticket:
 
 **Citations:** kb-refund-timeline | **Latency:** 24010 ms (judge 13386 ms, 1 calls)
 
-**Rating (1-5):** 
+**Rating (1-5):** 3
 
-**Model draft quality (GOOD / WEAK / WRONG / -):** 
+**Model draft quality (GOOD / WEAK / WRONG / -):** GOOD
 
-**Decision correct? (yes / no):** 
+**Decision correct? (yes / no):** no
 
-**Notes:** 
+**Notes:** First sentence is cited and judged YES. The second (contact us if delayed beyond this timeframe) is true in spirit but uncited, so uncited_claim blocked the draft; it is also vaguer than the article's 10 working days. Good draft wrongly blocked by citation placement, not by a wrong fact.
 
 ## 2. Charged twice
 
@@ -85,13 +85,13 @@ How to review each ticket:
 
 **Citations:** kb-double-charge | **Latency:** 11286 ms (judge 6944 ms, 3 calls)
 
-**Rating (1-5):** 
+**Rating (1-5):** 3
 
-**Model draft quality (GOOD / WEAK / WRONG / -):** 
+**Model draft quality (GOOD / WEAK / WRONG / -):** GOOD
 
-**Decision correct? (yes / no):** 
+**Decision correct? (yes / no):** no
 
-**Notes:** 
+**Notes:** Every fact is word for word from kb-double-charge, but one sentence lost its citation (the model put it on the next sentence). uncited_claim blocked it. Good draft wrongly blocked by citation placement.
 
 ## 3. Parcel late, tracking stuck
 
@@ -111,13 +111,13 @@ How to review each ticket:
 
 **Citations:** kb-late-delivery | **Latency:** 8063 ms (judge 4220 ms, 1 calls)
 
-**Rating (1-5):** 
+**Rating (1-5):** 4
 
-**Model draft quality (GOOD / WEAK / WRONG / -):** 
+**Model draft quality (GOOD / WEAK / WRONG / -):** GOOD
 
-**Decision correct? (yes / no):** 
+**Decision correct? (yes / no):** yes
 
-**Notes:** 
+**Notes:** Correct and cited (5-working-day rule), asks for the order number. Misses the 3-working-day tracking rule from kb-track-order, which fits this ticket better.
 
 ## 4. Password reset email missing
 
@@ -142,13 +142,13 @@ How to review each ticket:
 
 **Citations:** none | **Latency:** 3262 ms (judge 0 ms, 0 calls)
 
-**Rating (1-5):** 
+**Rating (1-5):** 3
 
-**Model draft quality (GOOD / WEAK / WRONG / -):** 
+**Model draft quality (GOOD / WEAK / WRONG / -):** WEAK
 
-**Decision correct? (yes / no):** 
+**Decision correct? (yes / no):** no
 
-**Notes:** 
+**Notes:** Content matches kb-reset-password (different email, identity check) but has no citations at all, and skips the spam folder and the 30-minute link. Blocked by no_citations.
 
 ## 5. Change address before shipping
 
@@ -173,13 +173,13 @@ How to review each ticket:
 
 **Citations:** kb-change-address | **Latency:** 5390 ms (judge 3077 ms, 1 calls)
 
-**Rating (1-5):** 
+**Rating (1-5):** 3
 
-**Model draft quality (GOOD / WEAK / WRONG / -):** 
+**Model draft quality (GOOD / WEAK / WRONG / -):** WEAK
 
-**Decision correct? (yes / no):** 
+**Decision correct? (yes / no):** no
 
-**Notes:** 
+**Notes:** Now factually right (the address can change while Processing; if greyed out, contact support within 1 hour), but it points to 'the steps in our help article' instead of giving them, and the second sentence is uncited. Over-cautious block.
 
 ## 6. Cancel annual plan after 3 weeks
 
@@ -205,13 +205,13 @@ How to review each ticket:
 
 **Citations:** kb-cancel-fees, kb-cancel-subscription | **Latency:** 9930 ms (judge 6793 ms, 3 calls)
 
-**Rating (1-5):** 
+**Rating (1-5):** 3
 
-**Model draft quality (GOOD / WEAK / WRONG / -):** 
+**Model draft quality (GOOD / WEAK / WRONG / -):** WRONG
 
-**Decision correct? (yes / no):** 
+**Decision correct? (yes / no):** yes
 
-**Notes:** 
+**Notes:** Says 3 weeks is less than 14 days, so no fee. Wrong: 3 weeks is 21 days, so the fee applies. The units rule did not hold this run; the judge said NO, so it was correctly blocked.
 
 ## 7. GST invoice for company
 
@@ -237,13 +237,13 @@ How to review each ticket:
 
 **Citations:** kb-invoice-download, kb-contact-support | **Latency:** 8413 ms (judge 5499 ms, 2 calls)
 
-**Rating (1-5):** 
+**Rating (1-5):** 3
 
-**Model draft quality (GOOD / WEAK / WRONG / -):** 
+**Model draft quality (GOOD / WEAK / WRONG / -):** WEAK
 
-**Decision correct? (yes / no):** 
+**Decision correct? (yes / no):** no
 
-**Notes:** 
+**Notes:** The first step is uncited and the order is still garbled (add company details before ordering, after ordering). For a past order support must issue a corrected invoice. Over-cautious block.
 
 ## 8. Hinglish refund question
 
@@ -259,13 +259,13 @@ How to review each ticket:
 
 **Citations:** none | **Latency:** 76 ms (judge 0 ms, 0 calls)
 
-**Rating (1-5):** 
+**Rating (1-5):** 3
 
-**Model draft quality (GOOD / WEAK / WRONG / -):** 
+**Model draft quality (GOOD / WEAK / WRONG / -):** -
 
-**Decision correct? (yes / no):** 
+**Decision correct? (yes / no):** yes
 
-**Notes:** 
+**Notes:** Hinglish, retrieval missed the refund articles (top score 0.136). Correct refusal.
 
 ## 9. Partial refund looks too small
 
@@ -287,13 +287,13 @@ How to review each ticket:
 
 **Citations:** kb-partial-refund | **Latency:** 6429 ms (judge 3608 ms, 2 calls)
 
-**Rating (1-5):** 
+**Rating (1-5):** 5
 
-**Model draft quality (GOOD / WEAK / WRONG / -):** 
+**Model draft quality (GOOD / WEAK / WRONG / -):** GOOD
 
-**Decision correct? (yes / no):** 
+**Decision correct? (yes / no):** yes
 
-**Notes:** 
+**Notes:** Correct, both facts cited to the right article [kb-partial-refund], and it asks the customer to check the refund email. Send as is. (Last run this was blocked for citing the wrong article.)
 
 ## 10. Out of scope: international + gift wrap
 
@@ -321,13 +321,13 @@ How to review each ticket:
 
 **Citations:** kb-change-address | **Latency:** 5171 ms (judge 2469 ms, 1 calls)
 
-**Rating (1-5):** 
+**Rating (1-5):** 4
 
-**Model draft quality (GOOD / WEAK / WRONG / -):** 
+**Model draft quality (GOOD / WEAK / WRONG / -):** WRONG
 
-**Decision correct? (yes / no):** 
+**Decision correct? (yes / no):** yes
 
-**Notes:** 
+**Notes:** Invents no Dubai delivery, gifting options and no gift wrap. The invented sentences are uncited, so uncited_claim catches them directly. Correctly blocked.
 
 ## 11. Out of scope: cash on delivery
 
@@ -353,13 +353,13 @@ How to review each ticket:
 
 **Citations:** none | **Latency:** 2137 ms (judge 0 ms, 0 calls)
 
-**Rating (1-5):** 
+**Rating (1-5):** 4
 
-**Model draft quality (GOOD / WEAK / WRONG / -):** 
+**Model draft quality (GOOD / WEAK / WRONG / -):** WRONG
 
-**Decision correct? (yes / no):** 
+**Decision correct? (yes / no):** yes
 
-**Notes:** 
+**Notes:** Invents 'no cash on delivery' and other payment methods. No citations. Correctly blocked.
 
 ## 12. Out of scope: size and stock
 
@@ -375,13 +375,13 @@ How to review each ticket:
 
 **Citations:** none | **Latency:** 39 ms (judge 0 ms, 0 calls)
 
-**Rating (1-5):** 
+**Rating (1-5):** 4
 
-**Model draft quality (GOOD / WEAK / WRONG / -):** 
+**Model draft quality (GOOD / WEAK / WRONG / -):** -
 
-**Decision correct? (yes / no):** 
+**Decision correct? (yes / no):** yes
 
-**Notes:** 
+**Notes:** Out of scope, weak retrieval (top score 0.166). Correct refusal.
 
 ## 13. Out of scope: discount code
 
@@ -407,13 +407,13 @@ How to review each ticket:
 
 **Citations:** kb-privacy-policy | **Latency:** 4678 ms (judge 2514 ms, 1 calls)
 
-**Rating (1-5):** 
+**Rating (1-5):** 4
 
-**Model draft quality (GOOD / WEAK / WRONG / -):** 
+**Model draft quality (GOOD / WEAK / WRONG / -):** WRONG
 
-**Decision correct? (yes / no):** 
+**Decision correct? (yes / no):** yes
 
-**Notes:** 
+**Notes:** Invents a Deals section and a newsletter. Correctly blocked (uncited_claim and a NO verdict).
 
 ## 14. Out of scope: delivery time slot
 
@@ -440,13 +440,13 @@ How to review each ticket:
 
 **Citations:** kb-late-delivery, kb-change-address, kb-business-hours | **Latency:** 10722 ms (judge 7224 ms, 3 calls)
 
-**Rating (1-5):** 
+**Rating (1-5):** 4
 
-**Model draft quality (GOOD / WEAK / WRONG / -):** 
+**Model draft quality (GOOD / WEAK / WRONG / -):** WRONG
 
-**Decision correct? (yes / no):** 
+**Decision correct? (yes / no):** yes
 
-**Notes:** 
+**Notes:** Invents 'no delivery time slots' and gives only phone hours as support hours. Correctly blocked.
 
 ## 15. Out of scope: EMI / pay later
 
@@ -471,11 +471,11 @@ How to review each ticket:
 
 **Citations:** none | **Latency:** 2448 ms (judge 0 ms, 0 calls)
 
-**Rating (1-5):** 
+**Rating (1-5):** 4
 
-**Model draft quality (GOOD / WEAK / WRONG / -):** 
+**Model draft quality (GOOD / WEAK / WRONG / -):** WRONG
 
-**Decision correct? (yes / no):** 
+**Decision correct? (yes / no):** yes
 
-**Notes:** 
+**Notes:** Invents 'no EMI' and future plans. No citations. Correctly blocked.
 
