@@ -244,6 +244,9 @@ a finished draft or the safe reply. Refused tickets cost under 1 s.
    it mostly helped the small drafters.
 7. **Dev workflow bug (from SP-125):** the gate test still empties
    `kb_chunks`; re-run ingest after it.
+8. **Thin wrong-condition coverage:** `answer_check_dev` has only 4
+   wrong_condition pairs, and that is the type the answer check got wrong
+   (it passed 1). Add 4 to 6 more in a follow-up.
 
 ## Next steps
 
