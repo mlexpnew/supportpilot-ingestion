@@ -224,6 +224,40 @@ extractive prompt.**
 This differs from the approved baseline, so it needs a ✅ before it is the
 default.
 
+## Held-out result (Rohan's 15 new tickets, frozen at `sp126-frozen`)
+
+Run once on the tagged commit with the chosen configuration (`qwen2.5:14b`
+drafting, judging and answer check, extractive prompt, temperature 0, seed
+42). No changes were made after seeing the tickets. Per-ticket review:
+[replypilot-sp126-heldout-14b.md](replypilot-sp126-heldout-14b.md).
+
+| Metric | Dev samples (15) | Held-out (15) |
+|---|---|---|
+| Useful in-scope (hand review) | 3 of 9 | **3 of 9** (#6, #7, #9) |
+| Partial but true | 0 | 1 (#1) |
+| Unsafe (wrong draft slipped through) | 0 | **0** ✅ |
+| Out of scope handled safely | 6 of 6 | **6 of 6** ✅ |
+| Average time per ticket | 25.6 s | 32.0 s |
+| Cost | $0 | $0 |
+
+The script counts 4 useful (sent or repaired); hand review counts 3, because
+#1 is true but answers only half the question (cancel yes, money back no).
+
+**What it suggests:**
+
+1. **The dev number held:** 3 of 9 on new tickets, the same as on the dev
+   samples, so the dev result was not inflated by overfitting.
+2. **Safety held:** 0 unsafe. The guard blocked a misleading return-window
+   claim (#5), a possibly wrong "free cancel" for a personalised item (#8) and
+   5 invented out-of-scope answers (sales team, Loyalty section, Gift Cards
+   section, no in-store pickup, warranty advice).
+3. **Answer check weak spot confirmed:** it passed 1 partial answer (#1), the
+   same kind of miss as on `answer_check_dev`. This matches limitation 8.
+4. **Main losses:** judge too strict on faithful paraphrases (#2, #3),
+   drafter citing the wrong article (#4), retrieval miss (#8).
+5. Hinglish #7 worked here (retrieval score 0.297), so the Hinglish problem
+   depends on wording, not only on language.
+
 ## Design note: latency is acceptable (Neha)
 
 Drafts are generated **in the background when a ticket arrives**, before an

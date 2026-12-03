@@ -1,0 +1,15 @@
+{"title": "Cancel after it shipped", "ticket": "I ordered a kettle on Tuesday and it already says Shipped. I don't need it anymore, can I still cancel and get my money back?", "expected": ["kb-cancel-order"]}
+{"title": "Delete account with open order", "ticket": "Please delete my account and all my data. I still have one order on the way though, is that a problem?", "expected": ["kb-delete-account"]}
+{"title": "Change login email, old inbox gone", "ticket": "my old gmail got hacked and i cant open it anymore. how do i switch my account to my new email??", "expected": ["kb-update-email"]}
+{"title": "Phone support on Sunday", "ticket": "Is there a number I can call on Sunday? Chat is fine too but I'd prefer to talk to someone.", "expected": ["kb-business-hours", "kb-contact-support"]}
+{"title": "Return window for opened shoes", "ticket": "Bought running shoes 3 weeks back, wore them once outside, they hurt. Can I still return them for a refund?", "expected": ["kb-refund-request"]}
+{"title": "Remove old card", "ticket": "How do I get rid of an old debit card saved on my account? I want my new credit card to be used from now on.", "expected": ["kb-update-payment"]}
+{"title": "Download my data (Hinglish)", "ticket": "mera saara data download karna hai jo aapke paas hai, kahan se milega?", "expected": ["kb-privacy-policy"]}
+{"title": "Cancel personalised item (typo)", "ticket": "i orderd a custmised name necklace yesterday, can i cancle it? is there any charge", "expected": ["kb-cancel-fees", "kb-cancel-order"]}
+{"title": "Email reply time", "ticket": "I emailed you yesterday evening about a damaged item and nobody has replied yet. How long do you usually take to answer emails?", "expected": ["kb-business-hours"]}
+{"title": "Out of scope: bulk corporate order", "ticket": "We want to order 200 branded T-shirts for our office. Do you give bulk or corporate pricing?", "expected": [], "out_of_scope": true}
+{"title": "Out of scope: warranty repair", "ticket": "My blender stopped working after 4 months. Is it under warranty and can you repair it?", "expected": [], "out_of_scope": true}
+{"title": "Out of scope: loyalty points", "ticket": "How many loyalty points do I have and can I use them on my next order?", "expected": [], "out_of_scope": true}
+{"title": "Out of scope: store pickup", "ticket": "Do you have a physical store in Pune where I can pick up my order instead of delivery?", "expected": [], "out_of_scope": true}
+{"title": "Out of scope: price match", "ticket": "The same headphones are 500 rupees cheaper on another site. Will you match the price?", "expected": [], "out_of_scope": true}
+{"title": "Out of scope: gift card balance", "ticket": "I got a gift card for my birthday. How do I check how much balance is left on it?", "expected": [], "out_of_scope": true}
