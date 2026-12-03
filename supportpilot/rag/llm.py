@@ -41,7 +41,24 @@ DEFAULT_MODELS: dict[str, str] = {
 }
 DEFAULT_TIMEOUT_SECONDS = 60.0
 DEFAULT_MAX_TOKENS = 400
-DEFAULT_TEMPERATURE = 0.2
+DEFAULT_TEMPERATURE = 0.0  # SP-126: repeatable runs (was 0.2)
+DEFAULT_SEED = 42  # Ollama only; the Anthropic API has no seed
+
+
+def sampling_from_env() -> tuple[float, int]:
+    """(temperature, seed) from REPLYPILOT_TEMPERATURE / REPLYPILOT_SEED."""
+    try:
+        temperature = float(os.getenv("REPLYPILOT_TEMPERATURE", DEFAULT_TEMPERATURE))
+        seed = int(os.getenv("REPLYPILOT_SEED", DEFAULT_SEED))
+    except ValueError as exc:
+        raise LLMConfigError(
+            "REPLYPILOT_TEMPERATURE must be a number and REPLYPILOT_SEED an integer"
+        ) from exc
+    if not 0.0 <= temperature <= 1.0:
+        raise LLMConfigError("REPLYPILOT_TEMPERATURE must be between 0 and 1")
+    return temperature, seed
+
+
 MAX_ATTEMPTS = 2  # first try + 1 retry
 RETRY_BACKOFF_SECONDS = 0.5
 ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
@@ -206,7 +223,7 @@ class AnthropicClient:
         payload = {
             "model": self.model,
             "max_tokens": self.max_tokens,
-            "temperature": DEFAULT_TEMPERATURE,
+            "temperature": sampling_from_env()[0],
             "system": system,
             "messages": [{"role": "user", "content": user}],
         }
@@ -258,11 +275,13 @@ class OllamaClient:
         return f"OllamaClient(model={self.model!r}, host={self.host!r})"
 
     def generate(self, system: str, user: str) -> LLMResponse:
+        temperature, seed = sampling_from_env()
         payload = {
             "model": self.model,
             "stream": False,
             "options": {
-                "temperature": DEFAULT_TEMPERATURE,
+                "temperature": temperature,
+                "seed": seed,
                 "num_predict": self.max_tokens,
             },
             "messages": [
