@@ -11,7 +11,7 @@ import pytest
 
 from supportpilot.rag.draft import draft_reply, samples_markdown
 from supportpilot.rag.llm import FakeLLMClient, OllamaClient
-from supportpilot.rag.privacy import leaked, redact, restore
+from supportpilot.rag.privacy import leaked, redact, restore, verhoeff_valid
 
 EMAIL = "priya.sharma+test@example.co.in"
 PHONE = "+91 98765 43210"
@@ -59,7 +59,14 @@ def test_each_kind_gets_a_numbered_placeholder() -> None:
     r = redact(PII_TICKET)
     assert "[EMAIL_1]" in r.text and "[PHONE_1]" in r.text
     assert "[CARD_1]" in r.text and "[UPI_1]" in r.text
-    assert r.counts == {"EMAIL": 1, "UPI": 1, "CARD": 1, "PHONE": 1}
+    assert r.counts == {
+        "EMAIL": 1,
+        "UPI": 1,
+        "CARD": 1,
+        "PHONE": 1,
+        "OTP": 0,
+        "AADHAAR": 0,
+    }
     assert leaked([r.text], r) == []
 
 
@@ -151,7 +158,14 @@ def test_no_personal_data_reaches_retrieval_or_any_llm_call() -> None:
     assert len(llm.calls) >= 3  # drafter + judge + answer check
     assert_no_raw(seen + prompts)
     assert "[CARD_1]" in llm.calls[0][1]  # the drafter saw placeholders
-    assert result.pii_counts == {"EMAIL": 1, "UPI": 1, "CARD": 1, "PHONE": 1}
+    assert result.pii_counts == {
+        "EMAIL": 1,
+        "UPI": 1,
+        "CARD": 1,
+        "PHONE": 1,
+        "OTP": 0,
+        "AADHAAR": 0,
+    }
 
 
 def test_result_json_repr_and_markdown_stay_redacted() -> None:
@@ -223,3 +237,98 @@ def test_sample_progress_line_is_redacted(
     out = tmp_path / "out.md"
     assert draft_mod.main(["--samples", str(samples), "--out", str(out)]) == 0
     assert_no_raw([capsys.readouterr().out, out.read_text(encoding="utf-8")])
+
+
+# --------------------------------------------------------------------------
+# SP-128: OTP and Aadhaar
+# --------------------------------------------------------------------------
+
+AADHAAR = "2345 6789 0124"  # synthetic, valid Verhoeff check digit
+AADHAAR_BAD = "2345 6789 0123"  # same digits, wrong check digit
+
+
+def test_verhoeff_check_digit() -> None:
+    assert verhoeff_valid("234567890124")
+    assert not verhoeff_valid("234567890123")
+    assert verhoeff_valid("2363")  # textbook example: 236 + check digit 3
+    assert not verhoeff_valid("12a4")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"My Aadhaar is {AADHAAR}.",
+        "aadhaar 234567890124 attached",
+        "UID 2345-6789-0124 for KYC",
+    ],
+)
+def test_valid_aadhaar_is_redacted(text: str) -> None:
+    r = redact(text)
+    assert r.counts["AADHAAR"] == 1, r.text
+    assert leaked([r.text], r) == []
+
+
+def test_aadhaar_with_wrong_check_digit_is_kept() -> None:
+    assert redact(f"number {AADHAAR_BAD}").counts["AADHAAR"] == 0
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("My OTP is 482913, please check", "My OTP is [OTP_1], please check"),
+        ("OTP:4829", "OTP:[OTP_1]"),
+        ("482913 is the OTP you sent", "[OTP_1] is the OTP you sent"),
+        ("verification code: 7731", "verification code: [OTP_1]"),
+        ("my one-time password is 99887766", "my one-time password is [OTP_1]"),
+        ("OTP for order #55231 is 7731", "OTP for order #55231 is [OTP_1]"),
+        ("OTP was 4829. Order 55231 delayed.", "OTP was [OTP_1]. Order 55231 delayed."),
+    ],
+)
+def test_otp_is_redacted(text: str, expected: str) -> None:
+    assert redact(text).text == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "PIN code 560001",
+        "pincode 560001, Bengaluru",
+        "Deliver to 560001 please.",
+        "promo code 2024 is not working",
+        "verification pending for order 55231 and amount 2500.00",
+        "code for invoice no. 4821",
+        "OTP came at 10:30 on 12-11-2026",
+        "Rs 1,499 paid, OTP not received",
+        "amount 2500.00 and OTP pending",
+        "OTP 123456789 is too long to be an OTP",
+        "error code 4004 on checkout",
+        "My order #55231 cost Rs 1,499 on 03/12/2026.",
+    ],
+)
+def test_otp_and_aadhaar_false_positives(text: str) -> None:
+    r = redact(text)
+    assert r.text == text
+    assert r.counts["OTP"] == 0 and r.counts["AADHAAR"] == 0
+
+
+def test_agent_view_hides_otp_and_masks_aadhaar() -> None:
+    r = redact(f"OTP is 482913 and Aadhaar {AADHAAR}")
+    agent = restore(r.text, r)
+    assert "482913" not in agent and "[OTP_1]" in agent
+    assert AADHAAR not in agent and "XXXX XXXX 0124" in agent
+
+
+def test_otp_and_aadhaar_never_reach_an_llm() -> None:
+    ticket = f"My OTP is 482913 and Aadhaar {AADHAAR}, refund for order #55231?"
+    llm = FakeLLMClient(
+        ["Hi there, cards take 5 to 7 days [kb-refund-timeline].", "YES"]
+    )
+    seen: list[str] = []
+    result = draft_reply(
+        ticket, llm=llm, retriever=recording_retriever(seen), min_score=0.3
+    )
+    texts = seen + [s + u for s, u in llm.calls] + [json.dumps(result.to_dict())]
+    joined = "\n".join(texts)
+    assert "482913" not in joined and "234567890124" not in joined.replace(" ", "")
+    assert "#55231" in llm.calls[0][1]  # the order number is still there
+    assert result.pii_counts["OTP"] == 1 and result.pii_counts["AADHAAR"] == 1
