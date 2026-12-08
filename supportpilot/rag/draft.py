@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import time
 from collections.abc import Callable, Sequence
@@ -31,11 +32,16 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Protocol
 
+from .cache import DraftCache, make_key
 from .chunker import load_articles
 from .guard import (
+    ANSWER_CHECK_PROMPT,
+    BATCH_JUDGE_SYSTEM_PROMPT,
+    JUDGE_SYSTEM_PROMPT,
     SAFE_REPLY,
     check_answer,
     check_faithfulness,
+    check_faithfulness_batched,
     decide,
     get_judge_client,
     load_min_score,
@@ -112,6 +118,10 @@ class DraftResult:
     answer_check_reason: str = ""
     # SP-127 personal data: counts only; real values never leave ``redaction``
     pii_counts: dict[str, int] = field(default_factory=dict)
+    # SP-130 cost model: per stage {ms, calls, input_tokens, output_tokens}
+    # for retrieval, draft, judge (faithfulness + re-citation) and answer_check
+    stages: dict[str, dict[str, int]] = field(default_factory=dict)
+    cache_hit: bool = False  # SP-130: reused a finished draft for a repeat
     redaction: Redaction | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -204,6 +214,15 @@ def check_citations(
 # --------------------------------------------------------------------------
 
 
+def _stage(ms: float, calls: int = 0, input_tokens: int = 0, output_tokens: int = 0):
+    return {
+        "ms": int(ms),
+        "calls": calls,
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+    }
+
+
 class _CountingClient:
     """Wraps the judge to count calls and tokens (for latency and cost)."""
 
@@ -273,8 +292,15 @@ def draft_reply(
     judge: LLMClient | None = None,
     min_score: float | None = None,
     answer_check: bool = True,
+    judge_mode: str | None = None,
+    cache: DraftCache | None = None,
 ) -> DraftResult:
     """Draft a cited reply for one ticket. Never raises on LLM failures.
+
+    SP-130 options (defaults keep the SP-126 behaviour): ``judge_mode``
+    "batched" checks all sentences in one judge call (default from
+    REPLYPILOT_JUDGE_MODE, else "per_sentence"); ``cache`` reuses finished
+    drafts for repeated questions.
 
     With ``guard`` (default) weak retrieval is refused and unfaithful or
     uncited drafts are blocked: ``draft`` then holds SAFE_REPLY and the model
@@ -299,6 +325,8 @@ def draft_reply(
         judge=judge,
         min_score=min_score,
         answer_check=answer_check,
+        judge_mode=judge_mode or os.getenv("REPLYPILOT_JUDGE_MODE", "per_sentence"),
+        cache=cache,
     )
     result.redaction = redaction
     result.pii_counts = redaction.counts
@@ -316,6 +344,8 @@ def _draft_redacted(
     judge: LLMClient | None,
     min_score: float | None,
     answer_check: bool,
+    judge_mode: str = "per_sentence",
+    cache: DraftCache | None = None,
 ) -> DraftResult:
     """The SP-126 pipeline, run on already-redacted ticket text."""
     start = time.perf_counter()
@@ -325,18 +355,22 @@ def _draft_redacted(
     def elapsed() -> int:
         return int((time.perf_counter() - start) * 1000)
 
+    t0 = time.perf_counter()
     hits = list(retriever(ticket_text, k))
     scores = [float(h.score) for h in hits if getattr(h, "score", None) is not None]
     top_score = max(scores) if scores else None
     articles = _prompt_articles(hits, Path(folder))
     retrieved_ids = [a.article_id for a in articles]
+    stages = {"retrieval": _stage((time.perf_counter() - t0) * 1000, calls=1)}
     if not articles:
-        return DraftResult("", [], [], llm.model, elapsed(), error="no_articles")
+        empty = DraftResult("", [], [], llm.model, elapsed(), error="no_articles")
+        empty.stages = stages
+        return empty
 
     if guard:
         threshold = load_min_score() if min_score is None else min_score
         if top_score is not None and should_refuse(top_score, threshold):
-            return DraftResult(
+            refused = DraftResult(
                 SAFE_REPLY,
                 [],
                 retrieved_ids,
@@ -346,7 +380,36 @@ def _draft_redacted(
                 top_score=top_score,
                 block_reasons=["low_retrieval_score"],
             )
+            refused.stages = stages  # no LLM call at all for a refusal
+            return refused
 
+    judge_client = judge or llm
+    key = ""
+    if cache is not None:  # SP-130: a repeated question reuses a finished draft
+        key = make_key(
+            ticket_text,
+            [a.body for a in articles],
+            drafter=llm.model,
+            judge=judge_client.model,
+            judge_mode=judge_mode,
+            prompts=[
+                SYSTEM_PROMPT,
+                JUDGE_SYSTEM_PROMPT,
+                BATCH_JUDGE_SYSTEM_PROMPT,
+                ANSWER_CHECK_PROMPT,
+                str(guard),
+                str(answer_check),
+            ],
+        )
+        cached = cache.get(key)
+        if cached is not None:
+            hit = DraftResult(**cached)
+            hit.cache_hit = True
+            hit.stages = stages
+            hit.latency_ms = elapsed()
+            return hit
+
+    t1 = time.perf_counter()
     try:
         resp = llm.generate(SYSTEM_PROMPT, build_user_prompt(ticket_text, articles))
     except LLMTimeout:
@@ -370,14 +433,30 @@ def _draft_redacted(
         invalid_citations=invalid,
         top_score=top_score,
     )
+    stages["draft"] = _stage(
+        (time.perf_counter() - t1) * 1000, 1, resp.input_tokens, resp.output_tokens
+    )
+    result.stages = stages
     if not guard:
+        if cache is not None:
+            cache.put(key, _cacheable(result))
         return result
 
     counter = _CountingClient(judge or llm)
     judge_start = time.perf_counter()
-    first_pass = check_faithfulness(draft, articles, counter)
+    if judge_mode == "batched":  # SP-130: one judge call per draft
+        first_pass = check_faithfulness_batched(draft, articles, counter)
+    else:
+        first_pass = check_faithfulness(draft, articles, counter)
     checks = recite_wrong_citations(first_pass, articles, counter)  # Part B
     repaired = repair_draft(draft, checks)  # Part A
+    stages["judge"] = _stage(
+        (time.perf_counter() - judge_start) * 1000,
+        counter.calls,
+        counter.input_tokens,
+        counter.output_tokens,
+    )
+    answer_counter = _CountingClient(judge or llm)
     result.judge_latency_ms = int((time.perf_counter() - judge_start) * 1000)
     result.judge_calls = counter.calls
     result.judge_input_tokens = counter.input_tokens
@@ -410,7 +489,14 @@ def _draft_redacted(
             result.original_draft = draft
             result.draft = SAFE_REPLY
         elif answer_check:  # final check with the ticket in view
-            check = check_answer(ticket_text, result.draft, articles, counter)
+            t2 = time.perf_counter()
+            check = check_answer(ticket_text, result.draft, articles, answer_counter)
+            stages["answer_check"] = _stage(
+                (time.perf_counter() - t2) * 1000,
+                answer_counter.calls,
+                answer_counter.input_tokens,
+                answer_counter.output_tokens,
+            )
             result.answer_check = check.verdict
             result.answer_check_reason = check.reason
             if check.verdict != "YES":
@@ -418,12 +504,23 @@ def _draft_redacted(
                 result.block_reasons = [*reasons, "answer_check_failed"]
                 result.original_draft = draft
                 result.draft = SAFE_REPLY
+    # judge_* totals keep their SP-125 meaning: faithfulness judge + answer check
     result.judge_latency_ms = int((time.perf_counter() - judge_start) * 1000)
-    result.judge_calls = counter.calls
-    result.judge_input_tokens = counter.input_tokens
-    result.judge_output_tokens = counter.output_tokens
+    result.judge_calls = counter.calls + answer_counter.calls
+    result.judge_input_tokens = counter.input_tokens + answer_counter.input_tokens
+    result.judge_output_tokens = counter.output_tokens + answer_counter.output_tokens
     result.latency_ms = elapsed()
+    if cache is not None and not result.error:
+        cache.put(key, _cacheable(result))
     return result
+
+
+def _cacheable(result: DraftResult) -> dict[str, Any]:
+    """Everything except per-request data: timing, stages and the redaction."""
+    data = asdict(result)
+    for name in ("redaction", "stages", "cache_hit", "pii_counts"):
+        data.pop(name, None)
+    return data
 
 
 # --------------------------------------------------------------------------
