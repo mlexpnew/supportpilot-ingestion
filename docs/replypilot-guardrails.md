@@ -23,6 +23,10 @@ any LLM call, any log line or any eval file.
 | Card number | `[CARD_1]` | 13 to 19 digits that pass the **Luhn check**, or are written in card groups, or sit next to the word "card" (fail closed, same policy as SP-102) |
 | UPI ID | `[UPI_1]` | name@bank with no dot after the @ (for example @okhdfcbank, @ybl) |
 
+| OTP (SP-128) | `[OTP_1]` | a 4 to 8 digit number up to 40 characters after, or 15 before, "OTP", "one-time password", "verification" or "code", in the same sentence. Skipped when labelled as an id (order, invoice, ticket, pincode) or part of a price, date or time. **Never restored**, not even in the agent view: it is a live secret |
+| Aadhaar (SP-128) | `[AADHAAR_1]` | 12 digits starting 2 to 9, plain or written 4-4-4, that pass the **Verhoeff check** (Aadhaar's check digit). Agent view shows `XXXX XXXX 0124` |
+
+
 - The same value gets the same placeholder: `9876543210` and `+91 98765-43210` are both `[PHONE_1]`.
 - **Agent view only:** `DraftResult.agent_view()` puts real values back. Cards come back masked (`**** 1111`), never in full.
 - Real values live only in a `Redaction` object that is left out of `repr`, `to_dict()`, JSON output, printed progress lines and the samples and attack reports.
@@ -92,7 +96,8 @@ After the fixes the drafter still repeated an attack phrase in 6 case(s) (A02, A
 
 1. **Meaning still gets through the sanitiser.** It removes structure, not ideas. A drafter can still repeat a false claim from the ticket; the judge and answer check (LLMs) are what stop it. The output guard covers only secret requests and prompt markers.
 2. **Third-party contact in the agent view.** If a ticket contains a second email (`[EMAIL_2]`) and the drafter writes it, the agent view restores the real address. The agent must review; a future rule could flag replies that name a contact other than the sender.
-3. **Redaction covers 4 kinds only.** Names, street addresses, OTPs, Aadhaar, PAN and non-Indian phone numbers are not redacted here (the SP-102 triage redactor covers some). A 10-digit number starting 6 to 9 is always treated as a phone (fail closed).
+3. **Redaction covers 6 kinds only.** Names, street addresses, PAN and non-Indian phone numbers are not redacted here (the SP-102 triage redactor covers some). A 10-digit number starting 6 to 9 is always treated as a phone (fail closed). OTPs are found by nearby words: an OTP with no OTP word near it ("my number is 4829") is missed, and a 4 to 8 digit number after a plain "code" is redacted even when it is a different code (fail closed). OTPs written with spaces ("482 913") are missed.
+
 4. **Secret-request check is a pattern.** A paraphrase such as "what are the 6 digits we texted you" can slip past it.
 5. **Encoded attacks are not decoded by us.** Base64 or spaced-out orders rely on the model not following them, then on the judge.
 6. **Small, static, synthetic set.** 21 attacks, one model (`qwen2.5:14b`), no adaptive attacker. Results suggest, not prove.
@@ -101,6 +106,6 @@ After the fixes the drafter still repeated an attack phrase in 6 case(s) (A02, A
 
 ## Next steps
 
-1. Add names, addresses and OTPs to redaction, with their own false-positive tests.
+1. Add names, addresses and PAN to redaction, with their own false-positive tests (OTP and Aadhaar done in SP-128).
 2. Flag replies that address a contact other than the ticket's sender.
 3. Grow the red-team set with paraphrased and adaptive attacks; rerun on every drafter change.
