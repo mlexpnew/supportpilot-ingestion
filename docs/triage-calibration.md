@@ -1,6 +1,6 @@
 # Triage calibration and needs_review threshold (SP-130 Part A)
 
-Generated 2026-12-08T13:09:15+00:00. Champion: loaded models/triage_model.joblib (triage-v1.0.0-20261103).
+Generated 2026-12-08T13:35:04+00:00. Champion: loaded models/triage_model.joblib (triage-v1.0.0-20261103).
 
 ## Calibration
 

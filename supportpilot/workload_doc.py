@@ -73,34 +73,44 @@ def build(args: argparse.Namespace) -> str:
         cal["frozen_at_threshold"]["chosen"],
     )
     t_cur, t_new = cal["current_threshold"], cal["chosen"]["threshold"]
+    # Review fix: the frozen set is easier than real traffic (curated,
+    # balanced), so every triage share is shown as a range from the frozen set
+    # (best case) to the cross-validated training data (harder case).
+    cv_cur, cv_new = cal["cv_at_current"], cal["chosen"]
+    share_cur = (cur["human_share"], cv_cur["human_share"])
+    share_new = (new["human_share"], cv_new["human_share"])
+    acc_new = (cv_new["auto_accuracy"], new["auto_accuracy"])
     c, cb = base["per_ticket"], bat["per_ticket"]
     st = base["stages"]
     cache = base.get("cache") or {}
     month = {m["tickets_per_day"]: m for m in base["monthly"]}
 
+    def hrs(v: int, share: float) -> dict[str, float]:
+        return agent_hours(
+            v, share, args.triage_review_min, args.reply_min, args.reply_with_draft_min
+        )
+
+    # per volume: (today low, today high, proposed low, proposed high)
     hours = {
         v: (
-            agent_hours(
-                v,
-                cur["human_share"],
-                args.triage_review_min,
-                args.reply_min,
-                args.reply_with_draft_min,
-            ),
-            agent_hours(
-                v,
-                new["human_share"],
-                args.triage_review_min,
-                args.reply_min,
-                args.reply_with_draft_min,
-            ),
+            hrs(v, share_cur[0]),
+            hrs(v, share_cur[1]),
+            hrs(v, share_new[0]),
+            hrs(v, share_new[1]),
         )
         for v in VOLUMES
     }
-    h1000_cur, h1000_new = hours[1000]
+    h_cur_lo, h_cur_hi, h_new_lo, h_new_hi = hours[1000]
+
+    def rng(lo: float, hi: float, fmt: str = ".0%") -> str:
+        a, b = sorted((lo, hi))
+        return f"{a:{fmt}}" if f"{a:{fmt}}" == f"{b:{fmt}}" else f"{a:{fmt}}-{b:{fmt}}"
 
     def pct(x: float, y: float) -> str:
         return f"{(y - x) / x:+.0%}" if x else "-"
+
+    def cut(x: float, y: float) -> str:
+        return f"{(x - y) / x:.0%}" if x else "-"
 
     lines = [
         "# Cost, speed and agent workload (SP-130)",
@@ -112,12 +122,14 @@ def build(args: argparse.Namespace) -> str:
         "",
         (
             f"1. **Triage sends too many tickets to people.** The triage model is right "
-            f"about {float(acc_ev):.0%} of the time but only about {float(conf_ev):.0%} "
-            f"sure of itself, so at today's setting {cur['human_share']:.0%} of tickets "
-            f"wait for a human. A setting of {t_new:.2f} instead of {t_cur:.2f} would "
-            f"send {new['human_share']:.0%} to people, while {new['auto_accuracy']:.0%} "
-            f"of the auto-routed tickets stay correct ({new['auto_errors']} wrong out of "
-            f"60 on the test set, versus {cur['auto_errors']} today)."
+            f"about {float(acc_cv):.0%}-{float(acc_ev):.0%} of the time but only about "
+            f"{float(conf_cv):.0%}-{float(conf_ev):.0%} sure of itself, so today "
+            f"{rng(*share_cur)} of tickets go to people. With the setting {t_new:.2f} "
+            f"instead of {t_cur:.2f}, about {rng(*share_new)} would, while about "
+            f"{rng(*acc_new)} of the auto-routed tickets stay correct. The low ends come "
+            "from our test set, which is easier than real tickets; the high ends come "
+            "from the harder training data. Real traffic will be somewhere in between. "
+            "That uncertainty is why we recommend shadow mode first."
         ),
         (
             f"2. **ReplyPilot is cheap; time and usefulness are the limits.** One draft "
@@ -130,9 +142,10 @@ def build(args: argparse.Namespace) -> str:
         ),
         (
             f"3. **Agent hours matter far more than model cost.** At 1,000 tickets a day, "
-            f"triage review takes about {h1000_cur['triage']:.1f} agent hours today "
-            f"and {h1000_new['triage']:.1f} with the new setting; useful drafts save "
-            f"about {h1000_cur['reply_without'] - h1000_cur['reply_with']:.0f} agent hours "
+            f"triage review takes about {rng(h_cur_lo['triage'], h_cur_hi['triage'], '.1f')} "
+            f"agent hours today and {rng(h_new_lo['triage'], h_new_hi['triage'], '.1f')} "
+            f"with the new setting; useful drafts save about "
+            f"{h_cur_lo['reply_without'] - h_cur_lo['reply_with']:.0f} agent hours "
             f"a day of reply writing. Model cost at that volume is about "
             f"{month[1000]['haiku_usd_month']:.0f} USD a month."
         ),
@@ -142,9 +155,10 @@ def build(args: argparse.Namespace) -> str:
         (
             f"1. **Trial the triage threshold {t_new:.2f} (from {t_cur:.2f}) for one week "
             f"in shadow mode**: log what it would do without changing routing, check the "
-            f"auto-routed mistakes by hand, then decide. It cuts human triage from "
-            f"{cur['human_share']:.0%} to {new['human_share']:.0%} on the test set, at "
-            f"the price of {new['auto_errors']} misrouted tickets in 60."
+            f"auto-routed mistakes by hand, then decide. Expected: human triage from "
+            f"{rng(*share_cur)} down to about {rng(*share_new)}, with about "
+            f"{rng(1 - acc_new[1], 1 - acc_new[0])} of auto-routed tickets misrouted. "
+            "The shadow week tells us where in that range real traffic falls."
         ),
         (
             "2. **Turn on the answer cache.** A repeated question costs "
@@ -156,11 +170,18 @@ def build(args: argparse.Namespace) -> str:
         ),
         (
             "3. **Keep spending effort on draft usefulness, not model cost.** The batched "
-            f"judge changed judge calls by {pct(base['stages']['judge']['calls'], bat['stages']['judge']['calls'])} "
-            f"but total time by only {pct(c['seconds'], cb['seconds'])} and changed 2 of "
+            f"judge cut judge calls by {cut(base['stages']['judge']['calls'], bat['stages']['judge']['calls'])} "
+            f"but total time by only {cut(c['seconds'], cb['seconds'])} and changed 2 of "
             "15 replies (one better, one worse), so we keep the current judge. Stay on "
             "local models up to about 1,000 tickets a day; above that, choose between a "
             "second machine and the Haiku API after testing Haiku's quality."
+        ),
+        "",
+        (
+            "**Next idea (Dev and Neha):** the triage model is underconfident, so instead "
+            "of only lowering the threshold, calibrate its scores with temperature or "
+            "Platt scaling (no retraining). Then a confidence of 0.5 means right half the "
+            "time, and the threshold is easier to explain."
         ),
         "",
         "## The numbers behind it",
@@ -180,12 +201,29 @@ def build(args: argparse.Namespace) -> str:
             f"{cal['target_auto_accuracy']:.0%}) and then checked once on the frozen set."
         ),
         "",
-        "| Frozen test set | Today | Proposed |",
-        "|---|---|---|",
-        f"| Threshold | {t_cur:.2f} | {t_new:.2f} |",
-        f"| Sent to people | {cur['human_share']:.0%} | {new['human_share']:.0%} |",
-        f"| Auto-routed accuracy | {cur['auto_accuracy']:.1%} | {new['auto_accuracy']:.1%} |",
-        f"| Auto-routed mistakes | {cur['auto_errors']} | {new['auto_errors']} |",
+        "| | Today (CV) | Proposed (CV) | Today (frozen) | Proposed (frozen) |",
+        "|---|---|---|---|---|",
+        (f"| Threshold | {t_cur:.2f} | {t_new:.2f} | {t_cur:.2f} | {t_new:.2f} |"),
+        (
+            f"| Sent to people | {cv_cur['human_share']:.0%} | {cv_new['human_share']:.0%} "
+            f"| {cur['human_share']:.0%} | {new['human_share']:.0%} |"
+        ),
+        (
+            f"| Auto-routed accuracy | {cv_cur['auto_accuracy']:.1%} "
+            f"| {cv_new['auto_accuracy']:.1%} | {cur['auto_accuracy']:.1%} "
+            f"| {new['auto_accuracy']:.1%} |"
+        ),
+        (
+            f"| Auto-routed mistakes | {cv_cur['auto_errors']} of {cal['cv_n']} "
+            f"| {cv_new['auto_errors']} of {cal['cv_n']} | {cur['auto_errors']} of 60 "
+            f"| {new['auto_errors']} of 60 |"
+        ),
+        "",
+        (
+            "CV = cross-validated predictions on the 180 training tickets (harder, "
+            "closer to real mixed traffic); frozen = the 60-ticket test set (curated "
+            "and balanced, so easier). Treat frozen as the best case."
+        ),
         "",
         "### ReplyPilot per ticket (Part B, dev set, qwen2.5:14b)",
         "",
@@ -243,15 +281,26 @@ def build(args: argparse.Namespace) -> str:
         "",
         "### Agent hours per day (assumptions below)",
         "",
-        "| Tickets a day | Triage review today | Triage review proposed | Replies without drafts | Replies with drafts |",
+        (
+            "| Tickets a day | Triage review today | Triage review proposed "
+            "| Replies without drafts | Replies with drafts |"
+        ),
         "|---|---|---|---|---|",
     ]
     for v in VOLUMES:
-        hc, hn = hours[v]
+        c_lo, c_hi, n_lo, n_hi = hours[v]
         lines.append(
-            f"| {v:,} | {hc['triage']} h | {hn['triage']} h | {hc['reply_without']} h "
-            f"| {hc['reply_with']} h |"
+            f"| {v:,} | {rng(c_lo['triage'], c_hi['triage'], '.1f')} h "
+            f"| {rng(n_lo['triage'], n_hi['triage'], '.1f')} h "
+            f"| {c_lo['reply_without']} h | {c_lo['reply_with']} h |"
         )
+    lines += [
+        "",
+        (
+            "Triage hours are ranges: the low end uses the frozen test set's share "
+            "sent to people, the high end the cross-validated training share."
+        ),
+    ]
     lines += [
         "",
         (

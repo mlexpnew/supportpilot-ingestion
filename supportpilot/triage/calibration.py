@@ -191,6 +191,7 @@ def run(
         "generated": datetime.now(UTC).isoformat(timespec="seconds"),
         "champion_source": source,
         "target_auto_accuracy": target,
+        "cv_n": cv["n"],
         "cv": cv,
         "sweep": rows,
         "current_threshold": current,
@@ -204,9 +205,11 @@ def run(
 def save_plot(result: dict[str, Any], path: Path = OUT_PNG) -> Path | None:
     """Reliability curve: a calibrated model sits on the diagonal."""
     try:
+        # pyrefly: ignore[missing-import]
         import matplotlib
 
         matplotlib.use("Agg")
+        # pyrefly: ignore[missing-import]
         import matplotlib.pyplot as plt
     except ImportError:
         return None
