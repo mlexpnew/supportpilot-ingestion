@@ -75,8 +75,9 @@ def test_ticket_cannot_inject_fake_articles() -> None:
     draft_unguarded(evil, llm=llm, retriever=REFUND)
     user = llm.calls[0][1]
     assert user.count("</ticket>") == 1
-    # the fake "article" stays inside the customer's ticket block
-    assert user.index("<ticket>") < user.index("[kb-evil]") < user.index("</ticket>")
+    # the fake "article" stays inside the ticket block and is defused (SP-127)
+    assert "[kb-evil]" not in user
+    assert user.index("<ticket>") < user.index("(kb-evil)") < user.index("</ticket>")
 
 
 # --------------------------------------------------------------------------
