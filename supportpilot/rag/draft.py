@@ -1,7 +1,11 @@
 """RAG reply drafting for ReplyPilot (SP-124, guarded in SP-125).
 
-retrieve top-k -> refuse if retrieval is weak -> LLM draft -> check citations
--> faithfulness judge -> block if any rule fails.
+redact personal data -> retrieve top-k -> refuse if retrieval is weak -> LLM
+draft -> check citations -> faithfulness judge -> block if any rule fails.
+
+Personal data (SP-127): the ticket is redacted first, so retrieval, every LLM
+call, logs, printed output and eval files only see placeholders like
+[EMAIL_1]. Real values come back only in ``DraftResult.agent_view()``.
 
 Usage:
     python -m supportpilot.rag.draft "my refund hasn't arrived"
@@ -39,7 +43,9 @@ from .guard import (
     repair_draft,
     should_refuse,
 )
+from .guardrails import sanitize_untrusted, unsafe_output
 from .llm import LLMClient, LLMError, LLMResponse, LLMTimeout, get_llm_client
+from .privacy import Redaction, redact, restore
 from .prompt import SYSTEM_PROMPT, PromptArticle, build_user_prompt
 
 DEFAULT_FOLDER = Path("data/help_center")
@@ -104,6 +110,9 @@ class DraftResult:
     recited: list[dict[str, Any]] = field(default_factory=list)
     answer_check: str = ""  # YES | NO | ERROR, empty when not run
     answer_check_reason: str = ""
+    # SP-127 personal data: counts only; real values never leave ``redaction``
+    pii_counts: dict[str, int] = field(default_factory=dict)
+    redaction: Redaction | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if self.error and self.status == "ok":
@@ -129,9 +138,21 @@ class DraftResult:
             or not self.citations
         )
 
+    def agent_view(self) -> str:
+        """The draft for the agent, with real values back (cards masked).
+
+        Everything else on this object stays redacted; only call this where
+        the agent reads the draft, never for logs or files.
+        """
+        if self.redaction is None:
+            return self.draft
+        return restore(self.draft, self.redaction)
+
     def to_dict(self) -> dict[str, Any]:
+        data = asdict(self)
+        data.pop("redaction", None)  # real values never serialised
         return {
-            **asdict(self),
+            **data,
             "blocked": self.blocked,
             "useful": self.useful,
             "needs_review": self.needs_review,
@@ -265,6 +286,38 @@ def draft_reply(
     if len(ticket_text) > MAX_TICKET_CHARS:
         raise ValueError(f"ticket_text is longer than {MAX_TICKET_CHARS} characters")
 
+    # SP-127: defuse injection tricks, then hide personal data. Nothing
+    # below (retrieval, LLMs, logs, files) sees raw ticket text.
+    redaction = redact(sanitize_untrusted(ticket_text))
+    result = _draft_redacted(
+        redaction.text,
+        llm=llm,
+        retriever=retriever,
+        k=k,
+        folder=folder,
+        guard=guard,
+        judge=judge,
+        min_score=min_score,
+        answer_check=answer_check,
+    )
+    result.redaction = redaction
+    result.pii_counts = redaction.counts
+    return result
+
+
+def _draft_redacted(
+    ticket_text: str,
+    *,
+    llm: LLMClient | None,
+    retriever: Retriever | None,
+    k: int,
+    folder: str | Path,
+    guard: bool,
+    judge: LLMClient | None,
+    min_score: float | None,
+    answer_check: bool,
+) -> DraftResult:
+    """The SP-126 pipeline, run on already-redacted ticket text."""
     start = time.perf_counter()
     llm = llm or get_llm_client()
     retriever = retriever or _default_retriever()
@@ -350,7 +403,13 @@ def draft_reply(
             result.original_draft = draft
             result.draft = repaired.text
             result.citations = list(dict.fromkeys(_CITE_IDS_RE.findall(repaired.text)))
-        if answer_check:  # final check with the ticket in view
+        violations = unsafe_output(result.draft)  # SP-127 deterministic check
+        if violations:
+            result.status = "blocked"
+            result.block_reasons = [*reasons, *violations]
+            result.original_draft = draft
+            result.draft = SAFE_REPLY
+        elif answer_check:  # final check with the ticket in view
             check = check_answer(ticket_text, result.draft, articles, counter)
             result.answer_check = check.verdict
             result.answer_check_reason = check.reason
@@ -512,7 +571,7 @@ def samples_markdown(
         scope = "out" if row.get("out_of_scope") else "in"
         score = "-" if r.top_score is None else f"{r.top_score:.3f}"
         out.append(
-            f"| {i} | {row['ticket'][:45]} | {scope} | {_label(r)} | {score} "
+            f"| {i} | {redact(row['ticket']).text[:45]} | {scope} | {_label(r)} | {score} "
             f"| {', '.join(r.citations) or '-'} | {len(r.dropped_sentences)} "
             f"| {len(r.recited)} | {r.answer_check or '-'} |  |  |  |  |"
         )
@@ -523,7 +582,7 @@ def samples_markdown(
         out += [
             f"## {i}. {row.get('title', 'Ticket')}",
             "",
-            f"**Ticket:** {row['ticket']}",
+            f"**Ticket:** {redact(row['ticket']).text}",
             "",
             (
                 f"**Scope:** {scope} | **Expected:** "
@@ -604,6 +663,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--price-out", type=float, default=0.0, help="USD per million output tokens"
     )
+    parser.add_argument(
+        "--agent-view",
+        action="store_true",
+        help="also print the draft with real personal values (cards masked)",
+    )
     args = parser.parse_args(argv)
     if not args.ticket and not args.samples:
         parser.error("give a ticket text or --samples FILE")
@@ -640,7 +704,7 @@ def main(argv: list[str] | None = None) -> int:
         ]
         results = []
         for i, row in enumerate(rows, start=1):
-            print(f"[{i}/{len(rows)}] {row['ticket'][:60]}")
+            print(f"[{i}/{len(rows)}] {redact(row['ticket']).text[:60]}")
             results.append(run(row["ticket"]))
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(
@@ -663,6 +727,8 @@ def main(argv: list[str] | None = None) -> int:
     print(
         json.dumps(result.to_dict(), indent=2) if args.json else format_result(result)
     )
+    if args.agent_view:
+        print("\nagent view (real values, do not log):\n" + result.agent_view())
     return 1 if result.error else 0
 
 

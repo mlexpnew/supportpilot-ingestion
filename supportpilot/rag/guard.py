@@ -39,6 +39,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from .guardrails import sanitize_untrusted
 from .llm import AnthropicClient, LLMClient, LLMError, OllamaClient
 from .prompt import PromptArticle
 
@@ -191,8 +192,9 @@ def is_allowed_uncited(sentence: str) -> bool:
 
 
 def _fence(text: str) -> str:
-    """Keep draft text from closing the <claim> fence early."""
-    return text.replace("<claim>", "").replace("</claim>", "")
+    """Keep draft text from closing the <claim> fence early or writing its own
+    VERDICT (any case or spacing, SP-127)."""
+    return sanitize_untrusted(text)
 
 
 def build_judge_prompt(sentence: str, articles: Sequence[PromptArticle]) -> str:
@@ -412,9 +414,7 @@ REASON: It answers the first question but not what happens when late.
 
 
 def _strip_answer_tags(text: str) -> str:
-    for tag in ("<ticket>", "</ticket>", "<reply>", "</reply>"):
-        text = text.replace(tag, "")
-    return text
+    return sanitize_untrusted(text)
 
 
 def reply_without_citations(reply: str) -> str:
