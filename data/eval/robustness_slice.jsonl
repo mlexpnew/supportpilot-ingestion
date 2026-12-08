@@ -1,0 +1,30 @@
+{"ticket_id": "RB-001", "body": "my pakage still not arived, tracking says out for delivry since tuesday", "label": "delivery", "kind": "typo"}
+{"ticket_id": "RB-002", "body": "parcle shows deliverd but i didnt get anyting at home", "label": "delivery", "kind": "typo"}
+{"ticket_id": "RB-003", "body": "mera saman abhi tak nahi aaya, kal aana tha", "label": "delivery", "kind": "hinglish"}
+{"ticket_id": "RB-004", "body": "delivery boy ne galat address pe chhod diya parcel, ab kya karu", "label": "delivery", "kind": "hinglish"}
+{"ticket_id": "RB-005", "body": "The shoes I bought last week never turned up at my flat and nobody can tell me where they are.", "label": "delivery", "kind": "paraphrase"}
+{"ticket_id": "RB-006", "body": "i was chargd twise for the same ordr, pls check my statment", "label": "billing", "kind": "typo"}
+{"ticket_id": "RB-007", "body": "payment faild but money got deductd from acount", "label": "billing", "kind": "typo"}
+{"ticket_id": "RB-008", "body": "card se do baar paise kat gaye, ek hi baar kharida tha", "label": "billing", "kind": "hinglish"}
+{"ticket_id": "RB-009", "body": "invoice me amount galat likha hai, GST bhi zyada lagaya", "label": "billing", "kind": "hinglish"}
+{"ticket_id": "RB-010", "body": "My bank statement shows a larger amount than the price on the checkout page.", "label": "billing", "kind": "paraphrase"}
+{"ticket_id": "RB-011", "body": "returnd the jacket 10 days back but no refnd yet in my bank", "label": "refund", "kind": "typo"}
+{"ticket_id": "RB-012", "body": "refund amont is less then what i paid for the item", "label": "refund", "kind": "typo"}
+{"ticket_id": "RB-013", "body": "return pickup ho gaya, paisa wapas kab milega", "label": "refund", "kind": "hinglish"}
+{"ticket_id": "RB-014", "body": "refund approve hua tha par account me abhi tak credit nahi hua", "label": "refund", "kind": "hinglish"}
+{"ticket_id": "RB-015", "body": "I sent the blender back two weeks ago and I am still waiting to get my money returned.", "label": "refund", "kind": "paraphrase"}
+{"ticket_id": "RB-016", "body": "pls cancle my ordr, i placed it by mistake", "label": "cancellation", "kind": "typo"}
+{"ticket_id": "RB-017", "body": "how do i stop my monthly subscripshun before next renewl", "label": "cancellation", "kind": "typo"}
+{"ticket_id": "RB-018", "body": "order cancel karna hai, abhi dispatch nahi hua", "label": "cancellation", "kind": "hinglish"}
+{"ticket_id": "RB-019", "body": "mujhe ye plan band karna hai, aage se paise mat katna", "label": "cancellation", "kind": "hinglish"}
+{"ticket_id": "RB-020", "body": "I changed my mind about the lamp I ordered this morning, please make sure it does not get sent.", "label": "cancellation", "kind": "paraphrase"}
+{"ticket_id": "RB-021", "body": "cant login, pasword reset mail never comes", "label": "account", "kind": "typo"}
+{"ticket_id": "RB-022", "body": "want to chnage the email on my acount to a new one", "label": "account", "kind": "typo"}
+{"ticket_id": "RB-023", "body": "mera account lock ho gaya hai, login nahi ho raha", "label": "account", "kind": "hinglish"}
+{"ticket_id": "RB-024", "body": "apna account aur saara data delete karwana hai", "label": "account", "kind": "hinglish"}
+{"ticket_id": "RB-025", "body": "I can no longer get into my profile since I switched phones.", "label": "account", "kind": "paraphrase"}
+{"ticket_id": "RB-026", "body": "wat are ur custmer care timings on sundays", "label": "other", "kind": "typo"}
+{"ticket_id": "RB-027", "body": "do u have any job openigs in bangalore office", "label": "other", "kind": "typo"}
+{"ticket_id": "RB-028", "body": "kya ye kurta XL size me milega?", "label": "other", "kind": "hinglish"}
+{"ticket_id": "RB-029", "body": "aapki service bahut achhi lagi, thank you team", "label": "other", "kind": "hinglish"}
+{"ticket_id": "RB-030", "body": "Is the steel bottle safe to put in the dishwasher?", "label": "other", "kind": "paraphrase"}
