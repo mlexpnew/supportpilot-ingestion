@@ -1,10 +1,13 @@
 # SupportPilot: final report and handover
 
 ## 1. What the system does
-## 2. Tickets delivered (SP-123 to SP-131)
+
+SupportPilot triages support tickets through an API, live on Render. ReplyPilot drafts cited replies from help-centre articles, with guards that refuse weak answers and block unsafe or uncited text. PII is redacted before anything is logged. Agents always review a draft before sending it.
+## 2. Tickets delivered
 
 | Ticket | PR | What was built | Where to read more |
 |---|---|---|---|
+| SP-101 to SP-117 | earlier PRs | Core SupportPilot: triage API, batch triage, monitoring and reports | docs/ |
 | SP-118 to SP-121 | #36 to #43 | Key management, go-live readiness, quality monitoring with drift baseline, game-day drill | docs/ |
 | SP-122 | #46 | Knowledge-base vector search (pgvector) | supportpilot/rag/ |
 | SP-123 | #47 | Retrieval golden set, eval script, group-by-article search, recall@3 gate | data/eval/ |
@@ -29,15 +32,16 @@
 1. Triage confidence is poorly calibrated (CV ECE 0.54, Brier 0.58): treat confidence as a ranking, not a probability.
 2. Test sets are small and partly synthetic, so results suggest rather than prove.
 3. Redaction is pattern-based: names and street addresses are not caught.
-4. Minutes saved by drafts is still an assumption (6 vs 2 min): the SP-131 pilot ended NO-GO on coverage because only one agent ran, so it could not test it.
+4. Minutes saved by drafts is still an assumption (6 vs 2 min): the SP-131 pilot ended NO-GO on coverage because only one agent ran, so it could not test it. The single-agent times (0.4 min) are not representative and should not be used: the builder, who had seen every ticket, re-typed known answers.
 5. Only one local model was tested in depth; a hosted model would change cost and latency.
 
 ## 4. How to run it (setup, commands)
 
 ```bash
-docker compose up -d                      # Postgres + pgvector on port 5434
+docker run -d --name kb-pg -e POSTGRES_PASSWORD=local -p 5434:5432 pgvector/pgvector:pg18
 source .venv/bin/activate
-export DATABASE_URL="postgresql://sp:sp@localhost:5434/supportpilot"
+export DATABASE_URL=postgresql://postgres:local@localhost:5434/postgres
+alembic upgrade head
 export REPLYPILOT_LLM=ollama REPLYPILOT_MODEL=qwen2.5:14b REPLYPILOT_JUDGE_MODEL=qwen2.5:14b
 python -m supportpilot.rag.ingest         # load the knowledge base
 pytest -q                                 # full test suite
@@ -46,7 +50,14 @@ python -m supportpilot.pilot.session prepare
 python -m supportpilot.pilot.analyze
 ```
 
-## 5. Open risks and next steps
+## 5. Production operations
+
+- Render service `supportpilot-ingestion`, auto-deploys from `main`. Health: `/health`; build info: `/version`.
+- Secrets (names only, values live in Render and GitHub): `DATABASE_URL`, `TRIAGE_API_KEYS`, `ADMIN_API_KEYS`, GitHub `MONITOR_API_KEY`, `REPORT_DATABASE_URL`.
+- The monitor workflow checks the live API on a schedule; the weekly report summarises triage quality.
+- Runbooks: `docs/runbook.md`, `docs/on-call.md`, `docs/deployment.md`, `docs/go-live-checklist.md`.
+
+## 6. Open risks and next steps
 
 | # | Risk or next step | Why it matters | Suggested owner |
 |---|---|---|---|
@@ -54,10 +65,10 @@ python -m supportpilot.pilot.analyze
 | 2 | Keep triage on 0.35; consider 0.28 only after a shadow period on live traffic | The 35% to 7% cut comes from a small frozen set | Triage owner |
 | 3 | Recalibrate triage confidence (for example isotonic or Platt scaling) | ECE 0.54 means confidence scores mislead | ML |
 | 4 | Add name and address detection to redaction | Pattern rules miss free-text PII | Privacy |
-| 5 | Investigate every factual fix from the pilot as a guard miss | Each one is a wrong fact the guards let through | RAG |
+| 5 | Investigate every factual fix in the next pilot as a guard miss | Each one is a wrong fact the guards let through | RAG |
 | 6 | Re-run the cost model before moving to a hosted model | Prices and latency change the go/no-go maths | Infra |
 
-## 6. Who to ask
+## 7. Who to ask
 
 | Area | Person |
 |---|---|
