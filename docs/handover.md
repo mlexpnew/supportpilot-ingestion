@@ -47,4 +47,24 @@ python -m supportpilot.pilot.analyze
 ```
 
 ## 5. Open risks and next steps
+
+| # | Risk or next step | Why it matters | Suggested owner |
+|---|---|---|---|
+| 1 | Finish the SP-131 pilot (Mon 14 Dec) and apply the go/no-go rule as written | Minutes saved is still an assumption | Chandini |
+| 2 | Keep triage on 0.35; consider 0.28 only after a shadow period on live traffic | The 35% to 7% cut comes from a small frozen set | Triage owner |
+| 3 | Recalibrate triage confidence (for example isotonic or Platt scaling) | ECE 0.54 means confidence scores mislead | ML |
+| 4 | Add name and address detection to redaction | Pattern rules miss free-text PII | Privacy |
+| 5 | Investigate every factual fix from the pilot as a guard miss | Each one is a wrong fact the guards let through | RAG |
+| 6 | Re-run the cost model before moving to a hosted model | Prices and latency change the go/no-go maths | Infra |
+
 ## 6. Who to ask
+
+| Area | Person |
+|---|---|
+| Infrastructure, Docker, deployment | Dev |
+| Code review, guardrails | Sana |
+| Retrieval, held-out evaluation, freeze tags | Arjun |
+| Held-out ticket set | Rohan |
+| Triage calibration, cost model, agent pilot | Neha and Priya |
+| Everything above, first contact | Chandini |
+
