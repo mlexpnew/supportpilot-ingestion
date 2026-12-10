@@ -17,6 +17,34 @@
 | SP-130 | #55 | Triage calibration, per-stage cost model, draft cache, batched judge, workload estimate (human review 35-68% to 7-42%, shadow only) | docs/cost-and-workload.md |
 | SP-131 | #56 (draft) | Agent pilot tools: edit rate, change types, triage shadow, pre-registered go/no-go rule with Amendment 1 | docs/agent-pilot.md (Mon 14 Dec) |
 ## 3. Key results and honest limits
+
+### Results
+- Drafting is guarded end to end: refusal below retrieval score 0.199, per-sentence faithfulness judge, repair and re-citation, and a hard block on uncited or unfaithful sentences.
+- Untrusted ticket text is sanitised before the model sees it, and outputs pass an unsafe-output guard (attack results: docs/replypilot-guardrails.md).
+- PII is redacted before logging: email, UPI, card (Luhn), phone, OTP, Aadhaar (Verhoeff). Agents see cards and Aadhaar masked, and OTPs never.
+- Triage champion: TF-IDF + logistic regression (triage-v1.0.0). A proposed threshold of 0.28 would cut human review from 35% to 7% on the frozen set and from 68% to 42% in cross-validation. It is logged in shadow mode only; routing stays on 0.35.
+- Everything runs free and locally (Ollama qwen2.5:14b, temperature 0, seed 42).
+
+### Honest limits
+1. Triage confidence is poorly calibrated (CV ECE 0.54, Brier 0.58): treat confidence as a ranking, not a probability.
+2. Test sets are small and partly synthetic, so results suggest rather than prove.
+3. Redaction is pattern-based: names and street addresses are not caught.
+4. Minutes saved by drafts is still an assumption (6 vs 2 min) until the SP-131 pilot reports on Mon 14 Dec.
+5. Only one local model was tested in depth; a hosted model would change cost and latency.
+
 ## 4. How to run it (setup, commands)
+
+```bash
+docker compose up -d                      # Postgres + pgvector on port 5434
+source .venv/bin/activate
+export DATABASE_URL="postgresql://sp:sp@localhost:5434/supportpilot"
+export REPLYPILOT_LLM=ollama REPLYPILOT_MODEL=qwen2.5:14b REPLYPILOT_JUDGE_MODEL=qwen2.5:14b
+python -m supportpilot.rag.ingest         # load the knowledge base
+pytest -q                                 # full test suite
+python -m supportpilot.rag.cost_model --compare
+python -m supportpilot.pilot.session prepare
+python -m supportpilot.pilot.analyze
+```
+
 ## 5. Open risks and next steps
 ## 6. Who to ask
