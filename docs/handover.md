@@ -15,7 +15,7 @@
 | SP-128 | #53 | Redaction for OTP and Aadhaar (Verhoeff check), cards and Aadhaar masked for agents | supportpilot/rag/privacy.py |
 | SP-129 | #54 | Embedding challenger vs TF-IDF triage champion, robustness slice | docs/triage-challenger.md |
 | SP-130 | #55 | Triage calibration, per-stage cost model, draft cache, batched judge, workload estimate (human review 35-68% to 7-42%, shadow only) | docs/cost-and-workload.md |
-| SP-131 | #56 (draft) | Agent pilot tools: edit rate, change types, triage shadow, pre-registered go/no-go rule with Amendment 1 | docs/agent-pilot.md (Mon 14 Dec) |
+| SP-131 | #56 | Agent pilot tools: edit rate, change types, triage shadow, pre-registered go/no-go rule with Amendment 1 | docs/agent-pilot.md (NO-GO on coverage) |
 ## 3. Key results and honest limits
 
 ### Results
@@ -29,7 +29,7 @@
 1. Triage confidence is poorly calibrated (CV ECE 0.54, Brier 0.58): treat confidence as a ranking, not a probability.
 2. Test sets are small and partly synthetic, so results suggest rather than prove.
 3. Redaction is pattern-based: names and street addresses are not caught.
-4. Minutes saved by drafts is still an assumption (6 vs 2 min) until the SP-131 pilot reports on Mon 14 Dec.
+4. Minutes saved by drafts is still an assumption (6 vs 2 min): the SP-131 pilot ended NO-GO on coverage because only one agent ran, so it could not test it.
 5. Only one local model was tested in depth; a hosted model would change cost and latency.
 
 ## 4. How to run it (setup, commands)
@@ -50,7 +50,7 @@ python -m supportpilot.pilot.analyze
 
 | # | Risk or next step | Why it matters | Suggested owner |
 |---|---|---|---|
-| 1 | Finish the SP-131 pilot (Mon 14 Dec) and apply the go/no-go rule as written | Minutes saved is still an assumption | Chandini |
+| 1 | Rerun the SP-131 pilot with two people who have not seen the tickets | Minutes saved is still an assumption | Chandini |
 | 2 | Keep triage on 0.35; consider 0.28 only after a shadow period on live traffic | The 35% to 7% cut comes from a small frozen set | Triage owner |
 | 3 | Recalibrate triage confidence (for example isotonic or Platt scaling) | ECE 0.54 means confidence scores mislead | ML |
 | 4 | Add name and address detection to redaction | Pattern rules miss free-text PII | Privacy |
