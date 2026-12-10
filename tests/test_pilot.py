@@ -159,3 +159,13 @@ def test_saving_is_within_agent_so_agent_speed_is_not_a_draft_effect() -> None:
     a = analyse(recs)
     assert a["saving_s"]["per_agent"] == {"agent-a": 120.0, "agent-b": 120.0}
     assert a["saving_s"]["all"] == 120.0
+
+
+def test_skipped_ticket_does_not_turn_agent_speed_into_a_draft_effect() -> None:
+    recs = [r for r in _records(saving_s=90) if r["ticket_id"] != "t0"]
+    for r in recs:
+        if r["agent"] == "agent-b":
+            r["seconds"] += 300  # agent-b is much slower at everything
+    a = analyse(recs)
+    assert a["saving_s"]["per_agent"] == {"agent-a": 90.0, "agent-b": 90.0}
+    assert a["saving_s"]["all"] == 90.0 and a["checks"]["speed"]
