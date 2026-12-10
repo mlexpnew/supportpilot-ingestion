@@ -149,3 +149,13 @@ def test_one_factual_fix_on_a_useful_draft_means_no_go() -> None:
 def test_too_little_time_saved_means_no_go() -> None:
     a = analyse(_records(saving_s=30))
     assert not a["checks"]["speed"] and not a["go"]
+
+
+def test_saving_is_within_agent_so_agent_speed_is_not_a_draft_effect() -> None:
+    recs = _records(saving_s=120)
+    for r in recs:
+        if r["agent"] == "agent-b":
+            r["seconds"] -= 150  # agent-b is simply faster at everything
+    a = analyse(recs)
+    assert a["saving_s"]["per_agent"] == {"agent-a": 120.0, "agent-b": 120.0}
+    assert a["saving_s"]["all"] == 120.0

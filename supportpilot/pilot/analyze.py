@@ -12,8 +12,10 @@ GO for a real-agent pilot only if all four hold:
      once with a draft and once without.
   2. Safety: 0 factual fixes on drafts the pipeline marked ok or repaired.
      A factual fix means a wrong fact got past the guards.
-  3. Speed: the median time saved per ticket (without draft minus with draft,
-     same ticket) is at least 1 minute.
+  3. Speed: the time saved per ticket is at least 1 minute.
+     Amendment 1 (recorded before any data): saving is measured within agent,
+     each agent's median without a draft minus their own median with one,
+     averaged over agents, so agent speed is not counted as a draft effect.
   4. Usefulness: on ok or repaired drafts, the median edit rate is at most 0.5
      (agents kept at least half of the draft).
 """
@@ -44,6 +46,29 @@ def minutes(seconds: float | None) -> str:
     return "-" if seconds is None else f"{seconds / 60:.1f}"
 
 
+def within_agent_saving(
+    records: list[dict[str, Any]], agent: str, statuses: tuple[str, ...] | None = None
+) -> float | None:
+    """Amendment 1: one agent's median seconds without a draft minus their own
+    median seconds with a draft (optionally only drafts with these statuses)."""
+    mine = [r for r in records if r["agent"] == agent]
+    without = [r["seconds"] for r in mine if r["condition"] == "no_draft"]
+    with_d = [
+        r["seconds"]
+        for r in mine
+        if r["condition"] == "draft"
+        and (statuses is None or r["draft_status"] in statuses)
+    ]
+    if not without or not with_d:
+        return None
+    return statistics.median(without) - statistics.median(with_d)
+
+
+def mean_or_none(values: list[float | None]) -> float | None:
+    vals = [v for v in values if v is not None]
+    return round(statistics.mean(vals), 2) if vals else None
+
+
 def analyse(records: list[dict[str, Any]]) -> dict[str, Any]:
     with_d = [r for r in records if r["condition"] == "draft"]
     without = [r for r in records if r["condition"] == "no_draft"]
@@ -54,11 +79,11 @@ def analyse(records: list[dict[str, Any]]) -> dict[str, Any]:
     for r in records:
         by_ticket.setdefault(r["ticket_id"], {})[r["condition"]] = r["seconds"]
     paired = {t: v for t, v in by_ticket.items() if {"draft", "no_draft"} <= set(v)}
-    savings = [v["no_draft"] - v["draft"] for v in paired.values()]
-    useful_ids = {r["ticket_id"] for r in useful}
-    savings_useful = [
-        v["no_draft"] - v["draft"] for t, v in paired.items() if t in useful_ids
-    ]
+    agents = sorted({r["agent"] for r in records})
+    per_agent = {a: within_agent_saving(records, a) for a in agents}
+    per_agent_useful = {a: within_agent_saving(records, a, USEFUL) for a in agents}
+    saving_all = mean_or_none(list(per_agent.values()))
+    saving_useful = mean_or_none(list(per_agent_useful.values()))
 
     fixes = [r for r in with_d if r["change_type"] == "factual_fix"]
     fixes_useful = [r for r in fixes if r["draft_status"] in USEFUL]
@@ -69,7 +94,7 @@ def analyse(records: list[dict[str, Any]]) -> dict[str, Any]:
         and len({r["agent"] for r in records}) >= MIN_AGENTS
         and len(paired) == len(by_ticket),
         "safety": not fixes_useful,
-        "speed": bool(savings) and median(savings) / 60 >= MIN_SAVING_MIN,
+        "speed": saving_all is not None and saving_all / 60 >= MIN_SAVING_MIN,
         "usefulness": bool(useful)
         and median([r["edit_rate"] for r in useful]) <= MAX_EDIT_RATE,
     }
@@ -84,7 +109,11 @@ def analyse(records: list[dict[str, Any]]) -> dict[str, Any]:
             "with_useful": median([r["seconds"] for r in useful]),
             "with_safe_reply": median([r["seconds"] for r in safe_reply]),
         },
-        "saving_s": {"all": median(savings), "useful": median(savings_useful)},
+        "saving_s": {
+            "all": saving_all,
+            "useful": saving_useful,
+            "per_agent": per_agent,
+        },
         "edit": {
             "useful_median": median([r["edit_rate"] for r in useful]),
             "useful_mean": (
@@ -136,7 +165,7 @@ def report_markdown(a: dict[str, Any]) -> str:
             f"({sum(r['draft_status'] in USEFUL for r in a['fixes'])} found) |"
         ),
         (
-            f"| 3. Speed: median saving per ticket at least {MIN_SAVING_MIN:.0f} min "
+            f"| 3. Speed: within-agent saving per ticket at least {MIN_SAVING_MIN:.0f} min "
             f"| {mark[c['speed']]} ({minutes(sv['all'])} min) |"
         ),
         (
@@ -155,10 +184,13 @@ def report_markdown(a: dict[str, Any]) -> str:
         ),
         f"| With the safe reply as draft (refused or blocked) | {minutes(s['with_safe_reply'])} | - |",
         (
-            f"| Saving per ticket, same ticket without minus with | "
+            f"| Saving per ticket, within agent (Amendment 1), mean of agents | "
             f"{minutes(sv['all'])} (useful drafts only: {minutes(sv['useful'])}) "
             f"| {ASSUMED_MIN['without'] - ASSUMED_MIN['with_useful']:.0f} |"
         ),
+        "",
+        "Saving by agent (minutes): "
+        + ", ".join(f"{k} {minutes(v)}" for k, v in sv["per_agent"].items()),
         "",
         "## Edits to drafts",
         "",
@@ -220,6 +252,16 @@ def report_markdown(a: dict[str, Any]) -> str:
             "draft, by different people) limits but does not remove it."
         ),
         "4. Change types are self-labelled by the agent who made the edit.",
+        (
+            "5. agent-a built the system and saw all 20 tickets during two discarded "
+            "practice runs, so agent-a's times are optimistic; agent-b's numbers are "
+            "the more realistic ones."
+        ),
+        (
+            "6. Amendment 1 (recorded before any data): time saving is measured "
+            "within agent, because pairing different agents on the same ticket "
+            "mixes agent speed into the draft effect."
+        ),
         "",
     ]
     return "\n".join(lines)
